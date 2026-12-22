@@ -57,6 +57,17 @@ import { PresenceLayer } from "./viewport/presence";
 import { cappedSelection, remoteSelectionKey } from "./group/remotesel";
 import { closedPartOf, FACE_TOOLS } from "./viewport/closedpart";
 import { FrameWatch } from "./viewport/framewatch";
+import {
+  ControlsHold,
+  applyWorld,
+  orthoExtents,
+  orthoZoomFor,
+  reseatedTarget,
+  type Box,
+  type CameraHost,
+  type CameraSnapshot,
+  type PivotMode,
+} from "./viewport/navlibpose";
 import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
 import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
@@ -93,6 +104,46 @@ const MAX_LABEL_CHARS = 160;
 const BOX_DRAG_PX = 4;
 export { autoTagColor };
 export type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint };
+
+declare module "./viewport/types" {
+  interface ViewportApi {
+    /** the view as 3Dconnexion's Navigation Library drives it (viewport/navlibpose.ts) */
+    cameraHost: CameraHost;
+  }
+}
+
+/** how long the pointer or the camera rests before the rotation point is picked again (ms) */
+const PIVOT_IDLE_MS = 150;
+
+function pivotMarker(): THREE.Points {
+  const size = 32;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const r = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2);
+      pixels.set(r > 1 ? [0, 0, 0, 0] : r > 0.65 ? [255, 255, 255, 255] : [107, 92, 255, 255], (y * size + x) * 4);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+
+  const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]);
+  const material = new THREE.PointsMaterial({
+    map,
+    size: 14,
+    sizeAttenuation: false,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const marker = new THREE.Points(geometry, material);
+  marker.renderOrder = 999;
+  marker.frustumCulled = false;
+  skipAO(marker);
+  return marker;
+}
 
 
 
@@ -305,6 +356,23 @@ export default function Viewport(props: Props) {
   const [quadActive, setQuadActive] = useState(1);
   /** the camera move in progress (goTo): finished at once when Four Views changes pane */
   const camMove = useRef<(() => void) | null>(null);
+  /** stops the goTo glide where it is */
+  const camStop = useRef<(() => void) | null>(null);
+  /** what the 3D mouse's camera host keeps between calls */
+  const nav = useRef({
+    hold: new ControlsHold(),
+    listeners: new Set<() => void>(),
+    seen: "",
+    cursor: null as Vec3 | null,
+    centre: null as Vec3 | null,
+    idleTimer: 0,
+    centreDue: false,
+    modelBox: null as { scene: Scene | null; box: Box } | null,
+    selectionBox: null as { scene: Scene | null; sel: Sel; box: Box | null } | null,
+    marker: null as THREE.Points | null,
+    dropOrbitPivot: () => {},
+  });
+  const [cameraHost] = useState(makeCameraHost);
   /** each pane's name, from where its camera looks (Top, Front, Perspective...): it follows the view, not the pane */
   const [paneNames, setPaneNames] = useState<string[]>(["menu.view.top", "menu.perspective", "menu.view.front", "menu.view.right"]);
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
@@ -428,6 +496,7 @@ export default function Viewport(props: Props) {
         target.add(d);
       } else if (g.type === "orbit") {
         // orbit around the target, Z up
+        if (nav.current.hold.held) cam.lookAt(target);
         const before = cam.quaternion.clone();
         const off = cam.position.clone().sub(target);
         const r = off.length();
@@ -497,6 +566,7 @@ export default function Viewport(props: Props) {
       T.controls.update();
     });
     // moving the camera leaves a matched photo's view (as in SketchUp)
+    nav.current.dropOrbitPivot = () => (pivot = null);
     controls.addEventListener("start", () => {
       window.clearTimeout(pivotTimer);
       lastQuat = controls.object.quaternion.clone();
@@ -509,6 +579,16 @@ export default function Viewport(props: Props) {
       // the turn eases out for a moment after the drag ends; after that, other camera moves are not about the pivot
       pivotTimer = window.setTimeout(() => (pivot = null), 2000);
     });
+    // the first mouse drag after a 3D mouse motion levels the camera (a click alone leaves it as it is)
+    const levelOnDrag = (e: PointerEvent) => {
+      const dragging = e.buttons !== 0 && (controls as unknown as { state: number }).state !== -1;
+      if (!dragging || !nav.current.hold.held) return;
+      nav.current.hold.release();
+      const keep = pivot;
+      pivot = null;
+      controls.update();
+      pivot = keep;
+    };
     // each step of a turn (and of its easing out) is made about the picked point instead of the target
     controls.addEventListener("change", () => {
       const cam = controls.object;
@@ -562,6 +642,11 @@ export default function Viewport(props: Props) {
     t.current = { renderer, persp, ortho, camera: persp, controls, world, sun, model, overlay, preview, grips, settling, cage, ground, sky, catcher, pickMesh: null, editMesh: null, groundZ: 0 };
     const syncControlsNear = () => syncPerspectiveNear(t.current!.camera.position.distanceTo(controls.target));
     controls.addEventListener("change", syncControlsNear);
+    const pointerMoves = (e: PointerEvent) => {
+      levelOnDrag(e);
+      schedulePivot(false);
+    };
+    renderer.domElement.addEventListener("pointermove", pointerMoves);
 
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;
@@ -597,7 +682,8 @@ export default function Viewport(props: Props) {
         raf = requestAnimationFrame(loop);
         return;
       }
-      controls.update();
+      if (!nav.current.hold.suspended) controls.update();
+      watchNavCamera();
       const cam = t.current!.camera;
       // orbited away from a standard view that turned Parallel on: back to perspective
       const ap = autoParallel.current;
@@ -759,6 +845,9 @@ export default function Viewport(props: Props) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.removeEventListener("change", syncControlsNear);
+      renderer.domElement.removeEventListener("pointermove", pointerMoves);
+      window.clearTimeout(nav.current.idleTimer);
+      disposePivotMarker();
       for (const k of ["pointerdown", "pointermove", "wheel"] as const) el.removeEventListener(k, paneUnder, { capture: true });
       unwatchGlide();
       controls.dispose();
@@ -813,7 +902,7 @@ export default function Viewport(props: Props) {
       }
       T.camera = want;
       T.controls.object = want;
-      T.controls.update();
+      if (!nav.current.hold.suspended) T.controls.update();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styles.parallel]);
@@ -1890,6 +1979,7 @@ export default function Viewport(props: Props) {
     T.camera = flat ? T.ortho : T.persp;
     T.controls.object = T.camera;
     T.controls.target.copy(p.target);
+    nav.current.hold.release();
     T.controls.update();
     autoParallel.current = null;
     q.active = i;
@@ -2810,6 +2900,7 @@ export default function Viewport(props: Props) {
 
   function view(name: StandardView) {
     const T = t.current!;
+    nav.current.hold.release();
     setFov(40);
     // Top, Front, Right...: straight along an axis, in parallel projection (zooming in perspective slides the eye
     // sideways, and tall parts lean as if the model turned, #232); orbiting away goes back to perspective
@@ -2911,6 +3002,7 @@ export default function Viewport(props: Props) {
 
   function goTo(c: Cam & { photo?: string }) {
     const T = t.current!;
+    nav.current.hold.release();
     showBackdrop(c.photo ?? null);
     setFov(c.fov || 40); // a saved view keeps its lens
     const from = { e: T.camera.position.clone(), t: T.controls.target.clone() };
@@ -2938,6 +3030,10 @@ export default function Viewport(props: Props) {
     // Four Views: a pane change lands the move first, on the camera it started on (it went on steering the next pane's)
     const finish = () => step(t0 + 450);
     camMove.current = finish;
+    camStop.current = () => {
+      done = true;
+      if (camMove.current === finish) camMove.current = null;
+    };
     step();
   }
 
@@ -3040,6 +3136,7 @@ export default function Viewport(props: Props) {
   /** Put the camera exactly here (no glide): timeline playback. */
   function setCamera(c: Cam) {
     const T = t.current!;
+    nav.current.hold.release();
     setFov(c.fov || 40);
     T.camera.position.set(...c.eye);
     T.controls.target.set(...c.target);
@@ -3064,9 +3161,9 @@ export default function Viewport(props: Props) {
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
     }
-    T.controls.update();
+    if (!nav.current.hold.suspended) T.controls.update();
     // a clean picture: no selection, snaps or SubD cage
-    const hide = [T.overlay, T.preview, T.cage];
+    const hide = [T.overlay, T.preview, T.cage, ...(nav.current.marker ? [nav.current.marker] : [])];
     const was = hide.map((o) => o.visible);
     hide.forEach((o) => (o.visible = false));
     r.render(T.world, T.camera);
@@ -3096,6 +3193,206 @@ export default function Viewport(props: Props) {
     }
     return c.toDataURL("image/jpeg", 0.92);
   }
+
+  // ---------------------------------------------------------------- 3D mouse through the Navigation Library
+  function makeCameraHost(): CameraHost {
+    return {
+      snapshot: navSnapshot,
+      subscribe: (cb) => {
+        nav.current.listeners.add(cb);
+        return () => void nav.current.listeners.delete(cb);
+      },
+      motion: navMotion,
+      apply: navApply,
+      pivotFor,
+      showPivot,
+    };
+  }
+
+  function notifyNav() {
+    nav.current.listeners.forEach((l) => l());
+  }
+
+  /** walking, playing and the Layout workspace keep the camera to themselves */
+  function navBlocked(): boolean {
+    const T = t.current;
+    return !T || !!live.current.paused || !T.controls.enabled || live.current.tool === "walk";
+  }
+
+  function cameraSignature(): string {
+    const T = t.current!;
+    const c = T.camera;
+    const lens = c === T.ortho ? [T.ortho.zoom, T.ortho.left, T.ortho.right, T.ortho.top, T.ortho.bottom] : [T.persp.fov, T.persp.aspect];
+    const numbers = [...c.position.toArray(), ...c.quaternion.toArray(), ...lens];
+    return [c === T.ortho, T.controls.enableRotate, quad.current.active, ...numbers.map((n) => n.toFixed(7))].join();
+  }
+
+  /** every frame: tell the listeners when something other than the 3D mouse moved the camera or changed its lens */
+  function watchNavCamera() {
+    if (!nav.current.listeners.size) return;
+    const seen = cameraSignature();
+    if (seen === nav.current.seen) return;
+    nav.current.seen = seen;
+    schedulePivot(true);
+    notifyNav();
+  }
+
+  function schedulePivot(cameraMoved: boolean) {
+    const n = nav.current;
+    if (!n.listeners.size) return;
+    n.centreDue ||= cameraMoved;
+    window.clearTimeout(n.idleTimer);
+    n.idleTimer = window.setTimeout(() => {
+      if (n.hold.moving) return;
+      n.cursor = null;
+      if (n.centreDue) n.centre = null;
+      n.centreDue = false;
+      notifyNav();
+    }, PIVOT_IDLE_MS);
+  }
+
+  function pickedPoint(at: { clientX: number; clientY: number }): Vec3 {
+    const hit = live.current.scene ? pick(at)?.point : null;
+    return arr(hit ?? t.current!.controls.target);
+  }
+
+  function cursorPivot(): Vec3 {
+    const at = { clientX: lastPointer.current.x, clientY: lastPointer.current.y };
+    return inActivePane(at) ? pickedPoint(at) : arr(t.current!.controls.target);
+  }
+
+  function centrePivot(): Vec3 {
+    const r = rect();
+    return pickedPoint({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+  }
+
+  function pivotFor(mode: PivotMode): Vec3 {
+    const n = nav.current;
+    if (mode === "centre") return (n.centre ??= centrePivot());
+    const box = mode === "selection" ? navSelectionBox() : null;
+    if (box) return [0, 1, 2].map((i) => (box.min[i] + box.max[i]) / 2) as Vec3;
+    return (n.cursor ??= cursorPivot());
+  }
+
+  function navModelBox(): Box {
+    const scene = live.current.scene;
+    const kept = nav.current.modelBox;
+    if (kept && kept.scene === scene) return kept.box;
+    const b = modelBox();
+    const box = { min: arr(b.min), max: arr(b.max) };
+    nav.current.modelBox = { scene, box };
+    return box;
+  }
+
+  function navSelectionBox(): Box | null {
+    const scene = live.current.scene;
+    const sel = selNow();
+    const kept = nav.current.selectionBox;
+    if (kept && kept.scene === scene && kept.sel === sel) return kept.box;
+    const box = scene ? (props.api.current?.selectionBox(sel) ?? null) : null;
+    nav.current.selectionBox = { scene, sel, box };
+    return box;
+  }
+
+  function navSnapshot(): CameraSnapshot {
+    const T = t.current!;
+    T.camera.updateMatrixWorld();
+    return {
+      world: T.camera.matrixWorld.toArray(),
+      projection:
+        T.camera === T.ortho
+          ? { kind: "ortho", ...orthoExtents(T.ortho) }
+          : { kind: "persp", fovY: THREE.MathUtils.degToRad(T.persp.fov), aspect: T.persp.aspect },
+      modelBox: navModelBox(),
+      selectionBox: navSelectionBox(),
+      pivot: pivotFor("cursor"),
+      canRotate: T.controls.enableRotate && !navBlocked(),
+    };
+  }
+
+  function navMotion(active: boolean) {
+    const n = nav.current;
+    const T = t.current;
+    if (!T || active === n.hold.moving) return;
+    if (active) {
+      if (navBlocked()) return;
+      camStop.current?.();
+      n.dropOrbitPivot();
+      n.hold.begin(T.controls);
+      n.cursor = null;
+      n.centre = null;
+      if (backdropOn.current) showBackdrop(null);
+      rememberView();
+      return;
+    }
+    n.hold.end();
+    settleTarget();
+    rememberView();
+    schedulePivot(true);
+    notifyNav();
+  }
+
+  function seatedTarget(): THREE.Vector3 {
+    const T = t.current!;
+    const forward = T.camera.getWorldDirection(new THREE.Vector3());
+    return reseatedTarget(T.camera.position, forward, T.controls.target, MIN_ZOOM_DISTANCE);
+  }
+
+  /** the orbit target back on the view axis, and everything that follows the controls told */
+  function settleTarget() {
+    const T = t.current!;
+    nav.current.dropOrbitPivot();
+    T.controls.target.copy(seatedTarget());
+    T.controls.dispatchEvent({ type: "change" });
+  }
+
+  function navApply(p: { world?: number[]; extents?: Box; fovY?: number }) {
+    const T = t.current;
+    if (!T || navBlocked()) return;
+    if (p.fovY && Number.isFinite(p.fovY)) setFov(THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(p.fovY), 1, 170));
+    if (p.world && applyWorld(T.camera, p.world)) nav.current.hold.pose();
+    if (p.extents && T.camera === T.ortho) {
+      T.ortho.zoom = orthoZoomFor(T.ortho, p.extents);
+      T.ortho.updateProjectionMatrix();
+    }
+    if (T.camera === T.ortho) {
+      T.persp.position.copy(T.ortho.position);
+      T.persp.quaternion.copy(T.ortho.quaternion);
+    }
+    syncPerspectiveNear(T.camera.position.distanceTo(seatedTarget()));
+    if (!nav.current.hold.moving) settleTarget();
+    nav.current.seen = cameraSignature();
+  }
+
+  function showPivot(at: Vec3 | null) {
+    const T = t.current;
+    if (!T) return;
+    if (at && !nav.current.marker) {
+      nav.current.marker = pivotMarker();
+      T.world.add(nav.current.marker);
+    }
+    const marker = nav.current.marker;
+    if (!marker) return;
+    marker.visible = !!at;
+    if (at) marker.position.set(...at);
+  }
+
+  function disposePivotMarker() {
+    const marker = nav.current.marker;
+    if (!marker) return;
+    marker.removeFromParent();
+    marker.geometry.dispose();
+    const material = marker.material as THREE.PointsMaterial;
+    material.map?.dispose();
+    material.dispose();
+    nav.current.marker = null;
+  }
+
+  useEffect(() => {
+    nav.current.cursor = null;
+    nav.current.centre = null;
+    notifyNav();
+  }, [props.scene, props.sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- camera tools
   const CAMERA_TOOLS = ["position", "lookaround", "walk", "zoomwindow"];
@@ -3496,6 +3793,7 @@ export default function Viewport(props: Props) {
     playRig: () => {
       const T = t.current;
       if (!T || T.camera !== T.persp) return null;
+      nav.current.hold.release();
       return { camera: T.persp, controls: T.controls, el: T.renderer.domElement, groundZ: () => T.groundZ };
     },
     goTo,
@@ -3526,6 +3824,7 @@ export default function Viewport(props: Props) {
       return { origin: [o.origin.x, o.origin.y, o.origin.z] as Vec3, dir: [o.direction.x, o.direction.y, o.direction.z] as Vec3 };
     },
     navigate,
+    cameraHost,
     watchCamera: (cb: () => void) => {
       const c = t.current!.controls;
       c.addEventListener("change", cb);

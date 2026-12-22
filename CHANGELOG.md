@@ -6,6 +6,18 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **3Dconnexion's driver on Windows.** With 3DxWare installed, SketchCraft connects to it the way SketchUp does, so
+  the two programs run side by side and each gets the 3D mouse while it has focus. Speed, axis directions, lock
+  horizon, keys and the radial menu come from 3Dconnexion's settings program. Without the driver, SketchCraft reads
+  the device itself as before.
+- **What the model turns around.** **Window › 3D mouse…** has **Rotate around** (under the cursor, the centre of the
+  screen, or the selection) and **Show the rotation point**. Both apply when the mouse is connected through 3DxWare.
+
+### Fixed
+- **SpaceMouse Enterprise keys.** When SketchCraft reads the device itself, Fit, Top, Front, Right and ISO now do what
+  their labels say, and Lock turns the rotation lock on or off. Before, Menu fitted the view and Fit went to iso.
+
 ## [0.3.24] - 2026-12-21
 
 The parity version: send a model back to SketchUp or out to Google Earth, open STL, 3MF and glTF files,

@@ -47,3 +47,10 @@ tauri-plugin-updater = "2"
 # MIT-licensed (it links IOKit on macOS and hid.dll on Windows; on Linux it uses hidraw, so it needs no libudev).
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 hidapi = { version = "2", default-features = false, features = ["linux-static-hidraw"] }
+
+# 3D mouse through 3Dconnexion's installed driver (src/navlib): its DLL is loaded at run time, and its calls arrive
+# as window messages. Nothing of the 3Dconnexion SDK is used to build.
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
+

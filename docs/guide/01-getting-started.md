@@ -98,14 +98,28 @@ pans, the wheel zooms. **⇧Z** fits everything in view.
 
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and
-twist it to turn the model around. The left button fits everything in view; the right button goes to the iso view.
-Plug it in and it works; nothing else needs setting up. **Window › 3D mouse…** has the settings: speed, how far the cap
-must move first (the dead zone), "strongest movement only" so a straight push stays straight, a lock for rotation or
-for pan, and a flip for each direction if the camera moves the wrong way for you. Without a 3D mouse nothing changes.
+twist it to turn the model around. Without a 3D mouse nothing changes.
 
-- It reads the device directly, so you do not need 3Dconnexion's driver (3DxWare). If the driver is installed it may keep
-  the device to itself; if the camera does not move, quit the driver's background program and plug the mouse in again.
-  (This has not been tried with every driver version: tell us what you see.)
+**On Windows with 3Dconnexion's driver (3DxWare)**, SketchCraft connects to the driver the way SketchUp does. Keep the
+driver running; both programs can be open, and the one with focus gets the mouse.
+
+- Speed, axis directions, lock horizon, keys and the radial menu are set in 3Dconnexion's settings program. The Fit,
+  Top, Front, Right and ISO keys go to those views. Numbered keys and the radial menu run the SketchCraft commands you
+  assign to them there, listed under SketchUp's names.
+- **Window › 3D mouse…** has SketchCraft's own two choices. **Rotate around** is **Under the cursor** (the default),
+  **Centre of the screen** or **Selection**. **Show the rotation point** draws that point while the model turns. The
+  speed, dead zone, lock and flip controls are greyed out, because the driver owns them.
+- With lock horizon off the view can roll. The next orbit with the ordinary mouse levels it again.
+- To troubleshoot, set `SKETCHCRAFT_NAVLIB_THREADS=multi` (default `single`) or `SKETCHCRAFT_NAVLIB_FOCUS=off` (default `on`) before starting.
+
+**Without 3DxWare, and on macOS and Linux**, SketchCraft reads the device itself; plug it in and it works.
+**Window › 3D mouse…** has the settings: speed, how far the cap must move first (the dead zone), "strongest movement
+only" so a straight push stays straight, a lock for rotation or for pan, and a flip for each direction if the camera
+moves the wrong way for you.
+
+- On a SpaceMouse Enterprise the **Fit**, **Top**, **Front**, **Right** and **ISO** keys do what they say, and **Lock**
+  turns the rotation lock on or off. On other models the left button fits everything in view and the right button goes
+  to the iso view.
 - On Linux, run `spacenavd` (the app uses it when it is there) or give your user access to the device's `hidraw` file.
 - It is the desktop app only: a browser tab does not read it.
 

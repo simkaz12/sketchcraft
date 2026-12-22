@@ -22,6 +22,8 @@ export interface SpaceMouseFrame {
   r: [number, number, number];
   /** bit n is button n */
   buttons: number;
+  /** ids of the held keys, on a device that names its keys (SpaceMouse Enterprise) */
+  keys: number[];
 }
 
 export const AXES = ["tx", "ty", "tz", "rx", "ry", "rz"] as const;
@@ -149,15 +151,27 @@ export function navFor(f: SpaceMouseFrame, s: SpaceMouseSettings, dt: number): N
 /** Does this motion move the camera at all? */
 export const moves = (n: Nav) => n.yaw !== 0 || n.pitch !== 0 || n.panRight !== 0 || n.panUp !== 0 || n.dolly !== 1;
 
-/** What a button does. Button 0 (the left one) frames the whole model; button 1 (the right) goes to the iso view. */
-export type ButtonAction = "fit" | "iso";
+/** What a button does. Button 0 (the left one) frames the whole model; button 1 (the right) goes to the iso view. A
+ * device that names its keys is read by id instead: each key does what its label says. */
+export type ButtonAction = "fit" | "iso" | "top" | "front" | "right" | "lockRotation";
 const BUTTONS: Record<number, ButtonAction> = { 0: "fit", 1: "iso" };
+const KEYS: Record<number, ButtonAction> = { 2: "fit", 3: "top", 5: "right", 6: "front", 11: "iso", 27: "lockRotation" };
 
-/** The actions for buttons that went down between two frames' button bits. */
-export function pressed(before: number, now: number): ButtonAction[] {
+/** The actions for the keys (by id) or else the buttons (by bit) that went down between two frames. */
+export function pressed(before: number, now: number, keysBefore: number[] = [], keysNow: number[] = []): ButtonAction[] {
+  if (keysBefore.length || keysNow.length) {
+    const fresh = keysNow.filter((id) => !keysBefore.includes(id) && id in KEYS);
+    return fresh.map((id) => KEYS[id]);
+  }
+
   const out: ButtonAction[] = [];
   for (const [bit, action] of Object.entries(BUTTONS)) if ((now & ~before) & (1 << Number(bit))) out.push(action);
   return out;
+}
+
+/** The settings after the rotation lock key: rotation locked, or nothing locked if it already was. */
+export function toggleRotationLock(s: SpaceMouseSettings): SpaceMouseSettings {
+  return { ...s, lock: s.lock === "rotation" ? "none" : "rotation" };
 }
 
 /** What the shell says about the device. */
@@ -184,7 +198,9 @@ export function readFrame(raw: unknown): SpaceMouseFrame {
     const n = (i: number) => (typeof a[i] === "number" && Number.isFinite(a[i]) ? (a[i] as number) : 0);
     return [n(0), n(1), n(2)];
   };
-  return { t: three(o.t), r: three(o.r), buttons: typeof o.buttons === "number" && Number.isInteger(o.buttons) && o.buttons >= 0 ? o.buttons : 0 };
+  const whole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+  const keys = Array.isArray(o.keys) ? o.keys.filter(whole) : [];
+  return { t: three(o.t), r: three(o.r), buttons: whole(o.buttons) ? o.buttons : 0, keys };
 }
 
 export interface DriverHooks {
@@ -200,7 +216,7 @@ export interface DriverHooks {
 /** Runs the camera while the cap is held. It only asks for frames while something is moving, so an idle (or
  * missing) device costs nothing. */
 export class SpaceMouseDriver {
-  private frame: SpaceMouseFrame = { t: [0, 0, 0], r: [0, 0, 0], buttons: 0 };
+  private frame: SpaceMouseFrame = { t: [0, 0, 0], r: [0, 0, 0], buttons: 0, keys: [] };
   private last: number | null = null;
   private cancel: (() => void) | null = null;
   private off: (() => void)[] = [];
@@ -214,13 +230,13 @@ export class SpaceMouseDriver {
   sync() {
     const on = this.hooks.settings().enabled;
     this.transport.enable(on);
-    if (!on) this.feed({ t: [0, 0, 0], r: [0, 0, 0], buttons: 0 });
+    if (!on) this.feed({ t: [0, 0, 0], r: [0, 0, 0], buttons: 0, keys: [] });
   }
 
   feed(f: SpaceMouseFrame) {
     const s = this.hooks.settings();
-    if (!s.enabled) f = { t: [0, 0, 0], r: [0, 0, 0], buttons: 0 };
-    for (const a of pressed(this.frame.buttons, f.buttons)) this.hooks.button(a);
+    if (!s.enabled) f = { t: [0, 0, 0], r: [0, 0, 0], buttons: 0, keys: [] };
+    for (const a of pressed(this.frame.buttons, f.buttons, this.frame.keys, f.keys)) this.hooks.button(a);
     this.frame = f;
     if (!this.cancel && moves(navFor(f, s, 1))) this.cancel = this.hooks.schedule(this.tick);
   }

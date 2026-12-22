@@ -30,6 +30,8 @@ mod ai;
 mod export_uri;
 #[cfg(desktop)]
 mod handoff;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod navlib;
 #[cfg(desktop)]
 mod recents;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -276,6 +278,30 @@ fn spacemouse_status() -> Value {
     return serde_json::to_value(spacemouse::status()).unwrap_or_default();
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     serde_json::json!({"connected": false, "name": "", "via": ""})
+}
+
+/// 3D mouse through 3Dconnexion's driver: what the view shows now.
+#[tauri::command]
+fn navlib_state(snapshot: Value) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    return navlib::set_state(snapshot);
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = snapshot;
+        Ok(())
+    }
+}
+
+/// 3D mouse through 3Dconnexion's driver: the commands its keys can be given.
+#[tauri::command]
+fn navlib_commands(commands: Value) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    return navlib::set_commands(commands);
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = commands;
+        Ok(())
+    }
 }
 
 /// Open the download page in the browser (for installs the updater can't
@@ -679,7 +705,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(feature = "ai-box")] ai_state, #[cfg(feature = "ai-box")] ai_chat, #[cfg(feature = "ai-box")] ai_apply, #[cfg(feature = "ai-box")] ai_log, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, navlib_state, navlib_commands, #[cfg(feature = "ai-box")] ai_state, #[cfg(feature = "ai-box")] ai_chat, #[cfg(feature = "ai-box")] ai_apply, #[cfg(feature = "ai-box")] ai_log, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {
@@ -691,6 +717,10 @@ pub fn run() {
                 }
             }
             let _ = app;
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            if let tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Focused(focused), .. } = &event {
+                navlib::set_focus(*focused);
+            }
             // a change of a big model still waiting for its write is written before the app goes: once per quit, on
             // the first of the events a quit sends
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit | tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed, .. })

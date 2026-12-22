@@ -72,6 +72,7 @@ import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
+import { useNavlib } from "./navlib";
 import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
 import { editTyped, isAndroidUA, isOpaqueKey, typedToken } from "./typedkeys";
 import { keymap, keyText, useKeymap } from "./keymapstore";
@@ -1792,6 +1793,7 @@ function ModelingApp() {
     };
   }
   const menuActions = buildMenuActions(menuCtx);
+  useNavlib(api, menuActions);
   const openRecent = async (path: string) => {
     setShowWelcome(false);
     if (!(await openPath(path))) say(tr("app.cantOpen").replace("{name}", () => fileName(path)), true);

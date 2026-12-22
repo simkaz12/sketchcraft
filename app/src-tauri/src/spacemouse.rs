@@ -4,7 +4,8 @@
 //! This module finds one (vendor 0x256f, or the older Logitech-era 0x046d ids), decodes its reports into a `Frame`
 //! and sends each changed frame to the page as the `spacemouse` event. What the page does with it (orbit, pan,
 //! zoom, settings) is in `app/src/spacemouse.ts`. On Linux, when `spacenavd` is running, its socket is used
-//! instead of the raw device, because the daemon owns the device there.
+//! instead of the raw device, because the daemon owns the device there. On Windows with 3Dconnexion's driver
+//! installed, the driver's Navigation Library is used instead (`navlib`) and the device is not opened here.
 //!
 //! The decoding (`Decoder`, `parse_spnav`) and the read loop (`pump`) take their bytes from a `ReportSource`, so
 //! they are tested here with recorded and synthetic reports and no hardware. Opening the real device is the only
@@ -24,6 +25,8 @@ pub const VENDOR_3DCONNEXION: u16 = 0x256f;
 pub const VENDOR_LOGITECH: u16 = 0x046d;
 /// Logitech's id is shared with mice and keyboards, so only the 3D mouse product ids in this range count.
 const LOGITECH_3D_PRODUCTS: std::ops::RangeInclusive<u16> = 0xc603..=0xc62b;
+/// The SpaceMouse Enterprise, whose keys are named by id in report 0x1C.
+const ENTERPRISE_PRODUCT: u16 = 0xc633;
 
 /// Is this HID interface a 3D mouse? (`usage_page` 1 is "generic desktop"; the SpaceMouse reports usage 8,
 /// "multi-axis controller", and a few older firmwares say 4, "joystick".)
@@ -37,12 +40,14 @@ pub fn is_spacemouse(vendor: u16, product: u16, usage_page: u16, usage: u16) -> 
 }
 
 /// One reading of the device: how far the cap is pushed (`t`) and twisted (`r`), raw (about -350..350 at full
-/// deflection), and which buttons are down (bit n is button n).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+/// deflection), and which buttons are down: `buttons` (bit n is button n), or `keys` (key ids) on a device that
+/// names its keys.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Frame {
     pub t: [i32; 3],
     pub r: [i32; 3],
     pub buttons: u32,
+    pub keys: Vec<u16>,
 }
 
 /// Turns the device's HID reports into frames. Translation and rotation arrive in separate reports on most
@@ -50,6 +55,7 @@ pub struct Frame {
 #[derive(Default)]
 pub struct Decoder {
     frame: Frame,
+    names_keys: bool,
 }
 
 fn i16_at(b: &[u8], at: usize) -> i32 {
@@ -57,12 +63,19 @@ fn i16_at(b: &[u8], at: usize) -> i32 {
 }
 
 impl Decoder {
+    /// A decoder for a device that is known to name its keys, so that the button bits it sends first are not taken
+    /// for a second press.
+    pub fn naming_keys(names_keys: bool) -> Self {
+        Self { names_keys, ..Self::default() }
+    }
+
     /// Feed one HID report (report id first). Returns the new frame when it differs from the last one.
     ///  id 1: translation x, y, z as three little-endian i16 (newer models add rotation after it, 13 bytes)
     ///  id 2: rotation rx, ry, rz as three little-endian i16
     ///  id 3: buttons, one bit each, little-endian
+    ///  id 0x1C: the ids of the held keys, six little-endian u16 (0 is an empty slot); once seen, id 3 is ignored
     pub fn feed(&mut self, report: &[u8]) -> Option<Frame> {
-        let before = self.frame;
+        let before = self.frame.clone();
         match report.first().copied() {
             Some(1) if report.len() >= 7 => {
                 self.frame.t = [i16_at(report, 1), i16_at(report, 3), i16_at(report, 5)];
@@ -71,21 +84,26 @@ impl Decoder {
                 }
             }
             Some(2) if report.len() >= 7 => self.frame.r = [i16_at(report, 1), i16_at(report, 3), i16_at(report, 5)],
-            Some(3) if report.len() >= 2 => {
+            Some(3) if report.len() >= 2 && !self.names_keys => {
                 let mut v = 0u32;
                 for (i, b) in report[1..].iter().take(4).enumerate() {
                     v |= (*b as u32) << (8 * i);
                 }
                 self.frame.buttons = v;
             }
+            Some(0x1c) if report.len() >= 3 => {
+                self.names_keys = true;
+                self.frame.buttons = 0;
+                self.frame.keys = held_keys(&report[1..]);
+            }
             _ => {}
         }
-        (self.frame != before).then_some(self.frame)
+        self.changed_since(&before)
     }
 
     /// A spacenavd event (`parse_spnav`) applied to the frame.
     pub fn feed_spnav(&mut self, ev: Spnav) -> Option<Frame> {
-        let before = self.frame;
+        let before = self.frame.clone();
         match ev {
             Spnav::Motion { t, r } => {
                 self.frame.t = t;
@@ -101,15 +119,24 @@ impl Decoder {
                 }
             }
         }
-        (self.frame != before).then_some(self.frame)
+        self.changed_since(&before)
     }
 
     /// The device went away: everything lets go.
     pub fn reset(&mut self) -> Option<Frame> {
-        let before = self.frame;
-        self.frame = Frame::default();
-        (self.frame != before).then_some(self.frame)
+        let before = std::mem::take(&mut self.frame);
+        self.changed_since(&before)
     }
+
+    fn changed_since(&self, before: &Frame) -> Option<Frame> {
+        (self.frame != *before).then(|| self.frame.clone())
+    }
+}
+
+/// The key ids in a 0x1C report's payload.
+fn held_keys(payload: &[u8]) -> Vec<u16> {
+    let slots = payload.as_chunks::<2>().0.iter().take(6);
+    slots.map(|c| u16::from_le_bytes(*c)).filter(|id| *id != 0).collect()
 }
 
 /// An event from spacenavd's socket.
@@ -135,6 +162,11 @@ pub fn parse_spnav(b: &[u8; 32]) -> Option<Spnav> {
 pub trait ReportSource {
     /// Wait up to `timeout` for the next report. `Ok(None)` is a quiet moment, `Err` means the device is gone.
     fn next(&mut self, timeout: Duration) -> Result<Option<Input>, String>;
+
+    /// Is the device known to name its keys (report 0x1C)?
+    fn names_keys(&self) -> bool {
+        false
+    }
 }
 
 /// What a source hands over.
@@ -147,7 +179,7 @@ pub enum Input {
 /// out everything is let go (a final zero frame if anything was held), so a pulled cable never leaves the camera
 /// drifting. Returns why it stopped.
 pub fn pump(source: &mut dyn ReportSource, keep_going: &dyn Fn() -> bool, emit: &mut dyn FnMut(Frame)) -> String {
-    let mut dec = Decoder::default();
+    let mut dec = Decoder::naming_keys(source.names_keys());
     let why = loop {
         if !keep_going() {
             break "stopped".to_string();
@@ -181,7 +213,7 @@ pub struct Status {
     pub connected: bool,
     /// the product name the device reports ("SpaceMouse Compact"), or "spacenavd"
     pub name: String,
-    /// "hid" (read from the device) or "spacenavd" (through the Linux daemon)
+    /// "hid" (read from the device), "spacenavd" (through the Linux daemon) or "navlib" (through 3Dconnexion's driver)
     pub via: String,
 }
 
@@ -193,7 +225,7 @@ pub fn status() -> Status {
     STATUS.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default()
 }
 
-fn set_status(app: &tauri::AppHandle, s: Status) {
+pub(crate) fn set_status(app: &tauri::AppHandle, s: Status) {
     use tauri::Emitter;
     *STATUS.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
     let _ = app.emit("spacemouse-status", s);
@@ -221,7 +253,10 @@ fn watch(app: tauri::AppHandle) {
             let _ = app.emit("spacemouse", f);
         };
         let keep = || ENABLED.load(Ordering::SeqCst);
+        #[cfg(not(windows))]
         let mut ran = false;
+        #[cfg(windows)]
+        let mut ran = crate::navlib::run_installed(&app, &keep);
 
         #[cfg(target_os = "linux")]
         if let Some(mut s) = spnav::open() {
@@ -233,26 +268,26 @@ fn watch(app: tauri::AppHandle) {
         if !ran {
             if let Some(h) = api.as_mut() {
                 let _ = h.refresh_devices();
-                let found = h.device_list().find(|d| is_spacemouse(d.vendor_id(), d.product_id(), d.usage_page(), d.usage())).map(|d| (d.path().to_owned(), d.product_string().unwrap_or("3D mouse").to_string()));
-                if let Some((path, name)) = found {
+                let found = h.device_list().find(|d| is_spacemouse(d.vendor_id(), d.product_id(), d.usage_page(), d.usage())).map(|d| (d.path().to_owned(), d.product_string().unwrap_or("3D mouse").to_string(), d.product_id()));
+                if let Some((path, name, product)) = found {
                     if let Ok(dev) = h.open_path(&path) {
                         ran = true;
                         set_status(&app, Status { connected: true, name, via: "hid".into() });
-                        pump(&mut Hid(dev), &keep, &mut emit);
+                        pump(&mut Hid(dev, product), &keep, &mut emit);
                     }
                 }
             } else {
                 api = hidapi::HidApi::new().ok();
             }
         }
-        if ran {
+        if ran && status().connected {
             set_status(&app, Status::default());
         }
         std::thread::sleep(Duration::from_secs(2));
     }
 }
 
-struct Hid(hidapi::HidDevice);
+struct Hid(hidapi::HidDevice, u16);
 
 impl ReportSource for Hid {
     fn next(&mut self, timeout: Duration) -> Result<Option<Input>, String> {
@@ -262,6 +297,10 @@ impl ReportSource for Hid {
             Ok(n) => Ok(Some(Input::Hid(buf[..n].to_vec()))),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    fn names_keys(&self) -> bool {
+        self.1 == ENTERPRISE_PRODUCT
     }
 }
 
@@ -377,6 +416,33 @@ mod tests {
         let mut d = Decoder::default();
         let f = d.feed(&rep(1, &[1, 2, 3, 4, 5, 6])).unwrap();
         assert_eq!((f.t, f.r), ([1, 2, 3], [4, 5, 6]));
+    }
+
+    #[test]
+    fn a_key_report_lists_the_held_key_ids() {
+        let mut d = Decoder::default();
+        assert_eq!(d.feed(&rep(0x1c, &[2, 0, 0, 0, 0, 0])).unwrap().keys, vec![2]);
+        assert_eq!(d.feed(&rep(0x1c, &[2, 0, 103, 0, 0, 0])).unwrap().keys, vec![2, 103]);
+        assert_eq!(d.feed(&rep(0x1c, &[0, 0, 0, 0, 0, 0])).unwrap().keys, Vec::<u16>::new());
+        d.feed(&rep(0x1c, &[2]));
+        assert_eq!(d.reset().unwrap(), Frame::default());
+    }
+
+    #[test]
+    fn one_press_on_a_key_naming_device_is_reported_once() {
+        let mut d = Decoder::naming_keys(true);
+        assert!(d.feed(&[3, 0b10, 0, 0, 0]).is_none());
+        let f = d.feed(&rep(0x1c, &[2, 0, 0, 0, 0, 0])).unwrap();
+        assert_eq!((f.buttons, f.keys), (0, vec![2]));
+    }
+
+    #[test]
+    fn button_bits_stop_counting_once_a_key_report_arrives() {
+        let mut d = Decoder::default();
+        assert_eq!(d.feed(&[3, 0b10]).unwrap().buttons, 0b10);
+        let f = d.feed(&rep(0x1c, &[2])).unwrap();
+        assert_eq!((f.buttons, f.keys), (0, vec![2]));
+        assert!(d.feed(&[3, 0b01]).is_none());
     }
 
     #[test]

@@ -12,6 +12,7 @@ import {
   pressed,
   readFrame,
   shape,
+  toggleRotationLock,
   type Nav,
   type SpaceMouseFrame,
   type SpaceMouseSettings,
@@ -19,7 +20,7 @@ import {
   type SpaceMouseTransport,
 } from "../src/spacemouse";
 
-const frame = (t: [number, number, number] = [0, 0, 0], r: [number, number, number] = [0, 0, 0], buttons = 0): SpaceMouseFrame => ({ t, r, buttons });
+const frame = (t: [number, number, number] = [0, 0, 0], r: [number, number, number] = [0, 0, 0], buttons = 0, keys: number[] = []): SpaceMouseFrame => ({ t, r, buttons, keys });
 const S = (patch: Partial<SpaceMouseSettings> = {}): SpaceMouseSettings => ({ ...DEFAULT_SPACEMOUSE, ...patch, invert: { ...DEFAULT_SPACEMOUSE.invert, ...patch.invert } });
 
 describe("shape", () => {
@@ -108,6 +109,24 @@ describe("buttons", () => {
     expect(pressed(0, 0b11)).toEqual(["fit", "iso"]);
     expect(pressed(0, 1 << 7)).toEqual([]); // a button with no action
   });
+  it("reads a named key by its id, once", () => {
+    expect(pressed(0, 0, [], [2])).toEqual(["fit"]);
+    expect(pressed(0, 0, [], [3])).toEqual(["top"]);
+    expect(pressed(0, 0, [], [5])).toEqual(["right"]);
+    expect(pressed(0, 0, [], [6])).toEqual(["front"]);
+    expect(pressed(0, 0, [], [11])).toEqual(["iso"]);
+    expect(pressed(0, 0, [], [27])).toEqual(["lockRotation"]);
+    expect(pressed(0, 0, [], [1])).toEqual([]); // Menu has no action here
+    expect(pressed(0, 0, [2], [2])).toEqual([]);
+    expect(pressed(0, 0, [2], [])).toEqual([]);
+    expect(pressed(0, 0, [2], [2, 11])).toEqual(["iso"]);
+  });
+  it("lets the lock key lock rotation and unlock it again", () => {
+    const locked = toggleRotationLock(S());
+    expect(locked.lock).toBe("rotation");
+    expect(toggleRotationLock(locked).lock).toBe("none");
+    expect(toggleRotationLock(S({ lock: "pan" })).lock).toBe("rotation");
+  });
 });
 
 describe("settings", () => {
@@ -139,6 +158,8 @@ describe("settings", () => {
     expect(readFrame({ t: [1, 2, 3], r: [4, 5, 6], buttons: 5 })).toEqual(frame([1, 2, 3], [4, 5, 6], 5));
     expect(readFrame({ t: [1, "x"], r: "no", buttons: -1 })).toEqual(frame([1, 0, 0], [0, 0, 0], 0));
     expect(readFrame(null)).toEqual(frame());
+    expect(readFrame({ keys: [2, -1, "x", 27] }).keys).toEqual([2, 27]);
+    expect(readFrame({ keys: "no" }).keys).toEqual([]);
   });
 });
 
@@ -242,6 +263,17 @@ describe("the driver, with a fake device and a hand-turned clock", () => {
     r.dev.send(frame([0, 0, 0], [0, 0, 0], 0));
     r.dev.send(frame([0, 0, 0], [0, 0, 0], 2));
     expect(r.buttons).toEqual(["fit", "iso"]);
+  });
+
+  it("presses a named key once", () => {
+    const r = rig();
+    const none: [number, number, number] = [0, 0, 0];
+    r.dev.send(frame(none, none, 0, [2]));
+    r.dev.send(frame(none, none, 0, [2]));
+    r.dev.send(frame());
+    r.dev.send(frame(none, none, 0, [27]));
+    expect(r.buttons).toEqual(["fit", "lockRotation"]);
+    expect(r.waiting()).toBe(false);
   });
 
   it("reads the settings every time, so a change applies at once", () => {

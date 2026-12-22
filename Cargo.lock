@@ -3935,6 +3935,7 @@ dependencies = [
  "base64 0.22.1",
  "hidapi",
  "image",
+ "libloading 0.8.9",
  "minisign-verify",
  "serde",
  "serde_json",
@@ -3946,6 +3947,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

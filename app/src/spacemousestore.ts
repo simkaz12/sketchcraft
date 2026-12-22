@@ -6,7 +6,7 @@ import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import type { ViewportApi } from "./viewport/types";
 import { store } from "./skins";
 import { inTauri } from "./engine";
-import { NO_DEVICE, SpaceMouseDriver, SPACEMOUSE_KEY, loadSettings, readFrame, type SpaceMouseFrame, type SpaceMouseSettings, type SpaceMouseStatus, type SpaceMouseTransport } from "./spacemouse";
+import { NO_DEVICE, SpaceMouseDriver, SPACEMOUSE_KEY, loadSettings, readFrame, toggleRotationLock, type ButtonAction, type SpaceMouseFrame, type SpaceMouseSettings, type SpaceMouseStatus, type SpaceMouseTransport } from "./spacemouse";
 
 let settings: SpaceMouseSettings = loadSettings();
 let status: SpaceMouseStatus = NO_DEVICE;
@@ -59,6 +59,12 @@ export async function tauriTransport(): Promise<SpaceMouseTransport | null> {
   };
 }
 
+function runButton(api: ViewportApi | null, action: ButtonAction) {
+  if (action === "lockRotation") spaceMouse.set(toggleRotationLock(spaceMouse.settings()));
+  else if (action === "fit") api?.fit();
+  else api?.view(action);
+}
+
 /** Connects a 3D mouse (when the desktop shell has one) to the view. Nothing happens in a browser, or with no device. */
 export function useSpaceMouseNav(api: RefObject<ViewportApi | null>) {
   const driver = useRef<SpaceMouseDriver | null>(null);
@@ -70,7 +76,7 @@ export function useSpaceMouseNav(api: RefObject<ViewportApi | null>) {
       stop = [transport.onStatus((s) => spaceMouse.setStatus(s))];
       const d = new SpaceMouseDriver(transport, {
         apply: (n) => api.current?.navigate(n),
-        button: (a) => (a === "fit" ? api.current?.fit() : api.current?.view("iso")),
+        button: (a) => runButton(api.current, a),
         schedule: (fn) => {
           const id = requestAnimationFrame(fn);
           return () => cancelAnimationFrame(id);

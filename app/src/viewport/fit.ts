@@ -12,8 +12,12 @@ export function fitRadius(size: { x: number; y: number; z: number }): number {
   return Math.max(Math.sqrt(size.x * size.x + size.y * size.y + size.z * size.z) / 2, FIT_RADIUS_FLOOR);
 }
 
-export function fitDistance(radius: number, fovDeg: number): number {
-  return (radius / Math.sin((fovDeg / 2) * (Math.PI / 180))) * FIT_MARGIN;
+/** `fovDeg` is the view's angle up and down. In a view taller than wide (`aspect`, its width over its height, under 1) the
+ *  angle across is the smaller one, and the model has to fit that. */
+export function fitDistance(radius: number, fovDeg: number, aspect = 1): number {
+  const half = (fovDeg / 2) * (Math.PI / 180);
+  const tight = aspect < 1 ? Math.atan(Math.tan(half) * aspect) : half;
+  return (radius / Math.sin(tight)) * FIT_MARGIN;
 }
 
 /** Keep the old near plane at normal distances, but move it in for close views. */

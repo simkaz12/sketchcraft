@@ -39,7 +39,20 @@ the profile, works as it does in SketchUp.
 
 Pick something on the **Model** tab and the right panel starts with **Transform**:
 its **Position** and **Size** along X, Y and Z, in the model's units. Type a number
-and press Enter to move it or stretch it. **Turn by** rotates it by that many
+and press Enter to move it or stretch it. **Longest side**, under Size, takes one
+length and scales every side by the same ratio: a 700 × 60 × 60 mm leg set to 750
+becomes 750 × 64.29 × 64.29 mm. When you resize a part inside a component or group,
+the face where it touches the rest stays where it is, so a leg stays under its
+tabletop. If it touches on both sides of an axis, the side against the neighbour
+whose box has the larger face stays (a leg between a foot pad and a tabletop stays
+under the top); if nothing touches, or both neighbours' largest faces are equal, the
+part keeps its middle, and its bottom upright. A thing outside any component or
+group keeps its low corner. These fields read a decimal comma (`650,5`) and the
+units mm, cm and m (`60cm`), and say so when they can't read what you typed. The
+`lenx`, `leny` and `lenz` attributes read the same, with a bare number in metres.
+A comma followed by exactly three digits (`1,500`) is refused, because it could mean
+a thousand: type `1500` or `1.5`.
+**Turn by** rotates it by that many
 degrees around X, Y or Z, and **Flip** mirrors it along an axis. Below are
 **Make group**, **Make component**, **Hide** and **Delete**, then **Layers**
 (tags). Paint and textures are folded away under **Paint and textures**.

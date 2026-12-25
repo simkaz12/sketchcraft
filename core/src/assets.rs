@@ -103,7 +103,10 @@ pub fn source_of(asset: &Asset) -> String {
 }
 
 fn fingerprint(model: &Model) -> String {
-    crate::safety::sha256_hex(&serde_json::to_vec(model).unwrap_or_default())
+    let mut own = model.clone();
+    own.definitions.clear();
+    own.next_id = 0;
+    crate::safety::sha256_hex(&serde_json::to_vec(&own).unwrap_or_default())
 }
 
 fn expected_fingerprint(asset: &'static Asset, model: Option<&Model>) -> Result<String> {
@@ -128,17 +131,23 @@ pub fn definition(m: &mut Model, key: &str) -> Result<Id> {
     let src = source_of(asset);
     // doors and windows cut their opening in the wall they're placed on
     let cuts = matches!(asset.key, "door" | "window" | "garage_door");
-    let candidates: Vec<Id> = m.definitions.iter().filter(|(_, d)| d.source.as_deref() == Some(src.as_str()) && d.cuts == cuts && d.face_me == asset.face_me).map(|(&k, _)| k).collect();
-    let model = if candidates.is_empty() { Some(build(asset)?) } else { None };
-    let want = expected_fingerprint(asset, model.as_ref())?;
-    if let Some(id) = candidates.into_iter().find(|id| fingerprint(&m.definitions[id].model) == want) {
+    if let Some(id) = existing(m, key)? {
         return Ok(id);
     }
-    let model = match model {
-        Some(x) => x,
-        None => build(asset)?,
-    };
+    let model = build(asset)?;
     let id = m.new_id();
     m.definitions.insert(id, Definition { name: asset.name.to_string(), model: std::sync::Arc::new(model), attrs: Default::default(), source: Some(src), cuts, face_me: asset.face_me, cut: None });
     Ok(id)
+}
+
+pub fn existing(m: &Model, key: &str) -> Result<Option<Id>> {
+    let Some(asset) = find(key) else { return Ok(None) };
+    let src = source_of(asset);
+    let cuts = matches!(asset.key, "door" | "window" | "garage_door");
+    let candidates: Vec<Id> = m.definitions.iter().filter(|(_, d)| d.source.as_deref() == Some(src.as_str()) && d.cuts == cuts && d.face_me == asset.face_me).map(|(&k, _)| k).collect();
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    let want = expected_fingerprint(asset, None)?;
+    Ok(candidates.into_iter().find(|id| fingerprint(&m.definitions[id].model) == want))
 }

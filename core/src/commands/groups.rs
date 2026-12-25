@@ -2,6 +2,8 @@
 //! Arms of `Engine::run`; each works on the model being edited (inside `edit`, the open component's definition).
 
 use super::*;
+use crate::replace::{Replaced, Target};
+use crate::editing::PlacingFrame;
 
 /// `triangles`: the most it answers (a reply of about 9 MB; Cloth drape takes 60,000), and the most groups and
 /// placements it takes
@@ -10,9 +12,28 @@ const MAX_TRIANGLE_IDS: usize = 1000;
 /// `triangles` answers points to a micrometre: far under what a plugin can use, and a third of the reply's size
 const TRIANGLE_STEP: f64 = 1e6;
 
+fn replaced_reply(done: Replaced) -> Value {
+    let mut reply = json!({"component": done.component, "replaced": done.ids});
+    if done.ids.is_empty() {
+        reply["unchanged"] = json!(true);
+    }
+    if done.holes_left > 0 {
+        reply["holes_left"] = json!(done.holes_left);
+    }
+    done.repair.add_to(&mut reply);
+    reply
+}
+
 impl Engine {
     pub(super) fn run_groups(&mut self, cmd: Command) -> Result<Value> {
+        match cmd {
+            Command::Edit { id } => return self.open_for_editing(id),
+            Command::Close { all } => return Ok(self.close_editing(all)),
+            Command::Components => return Ok(self.components()),
+            _ => {}
+        }
         let self_untrusted = self.untrusted;
+        let frame = PlacingFrame::of(&self.model, &self.open_path);
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::BeginGroup { name } => {
@@ -130,30 +151,28 @@ impl Engine {
             }
             Command::Copy { group, by, name } => json!({"group": m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.copy_group(group, v3(by), name))?}),
             Command::MakeComponent { ids, name } => {
-                let n = name.unwrap_or_else(|| format!("Component {}", m.definitions.len() + 1));
-                let inst = m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.make_component(&ids, n))?;
+                let ctx = self.ctx;
+                let n = name.unwrap_or_else(|| format!("Component {}", self.model.definitions.len() + 1));
+                let inst = self.model.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |root| root.make_component_in(ctx, &ids, n))?;
+                let placed = &self.model.container(ctx).instances[&inst];
                 // `origin`: where the component's own zero is in the model
-                json!({"instance": inst, "component": m.instances[&inst].def, "origin": m.instances[&inst].transform.w_axis.truncate().to_array()})
+                json!({"instance": inst, "component": placed.def, "origin": placed.transform.w_axis.truncate().to_array()})
             }
             Command::Place { component, at, rotate, name, host, center, tilt } => {
-                if self.ctx.is_some() {
-                    bail!("Close the component you're editing first: a component can't be placed while another one is open for editing");
-                }
                 let key = match &component {
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
                 };
                 let Some(def) = m.find_definition(&key) else { bail!("no component {key}") };
+                frame.check(m, def)?;
                 let (instance, opening) = m.keep_closed(|m| {
                     let i = m.place_at(def, v3(at), rotate, name, center, tilt)?;
+                    frame.settle(m, i);
                     Ok((i, place_cut(m, i, host)))
                 })?;
                 json!({"instance": instance, "opening": opening})
             }
             Command::PlaceMany { component, spots, center } => {
-                if self.ctx.is_some() {
-                    bail!("Close the component you're editing first: a component can't be placed while another one is open for editing");
-                }
                 if spots.len() > 5000 {
                     bail!("that is {} placements; the most in one go is 5000", spots.len());
                 }
@@ -173,57 +192,59 @@ impl Engine {
                         bail!("that would put a placed component past the largest size the model can hold, so it was not done");
                     }
                 }
+                frame.check(m, def)?;
                 let ids = m.place_many(def, &list, center)?;
+                ids.iter().for_each(|&i| frame.settle(m, i));
                 json!({"placed": ids.len(), "instances": ids})
             }
             Command::ComponentFaceMe { id, on } => {
-                let def = m.instances.get(&id).map(|i| i.def).unwrap_or(id);
-                let d = m.definitions.get_mut(&def).ok_or_else(|| anyhow::anyhow!("{id} is not a component"))?;
+                let shadowed = m.has_own(id);
+                let def = m.instances.get(&id).map(|i| i.def).or_else(|| (!shadowed).then_some(id));
+                let d = def.and_then(|def| m.definitions.get_mut(&def)).ok_or_else(|| anyhow::anyhow!("{id} is not a component"))?;
                 d.face_me = on;
                 json!({"component": def, "face_me": on})
             }
             Command::ComponentCuts { id, cuts } => {
-                let def = m.instances.get(&id).map(|i| i.def).unwrap_or(id);
-                let d = m.definitions.get_mut(&def).ok_or_else(|| anyhow::anyhow!("{id} is not a component"))?;
+                let shadowed = m.has_own(id);
+                let def = m.instances.get(&id).map(|i| i.def).or_else(|| (!shadowed).then_some(id));
+                let d = def.and_then(|def| m.definitions.get_mut(&def)).ok_or_else(|| anyhow::anyhow!("{id} is not a component"))?;
                 d.cuts = cuts;
                 json!({"component": def, "cuts": cuts})
-            }
-            Command::Edit { id } => {
-                // going inside a locked group or component to draw there is editing it
-                m.check_unlocked(&[id])?;
-                if m.groups.contains_key(&id) {
-                    m.active_group = Some(id); // new geometry and lines go inside the group
-                    return Ok(json!({"editing_group": id}));
-                }
-                let Some(i) = self.model.instances.get(&id) else { bail!("{id} is not a group or component placement") };
-                self.ctx = Some(i.def);
-                json!({"editing": i.def})
-            }
-            Command::Close => {
-                // out of a component; or out of a group, one level at a time
-                if self.ctx.is_some() {
-                    self.ctx = None;
-                } else {
-                    m.active_group = m.active_group.and_then(|g| m.groups.get(&g)).and_then(|g| g.parent);
-                }
-                json!({})
             }
             Command::Explode { id } => {
                 m.check_unlocked(&[id])?;
                 json!({"group": m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.explode(id))?})
             }
-            Command::Components => json!({"components": m.definitions.iter().map(|(id, d)| json!({
-                "id": id, "name": d.name, "faces": d.model.faces.len(),
-                "placed": m.instances.values().filter(|i| i.def == *id).count(),
-            })).collect::<Vec<_>>()}),
             Command::Ungroup { id } => {
                 m.check_unlocked(&[id])?;
                 m.ungroup(id)?;
                 json!({})
             }
-            Command::MakeUnique { id } => {
-                m.check_unlocked(&[id])?;
-                json!({"component": m.make_unique(id)?})
+            Command::MakeUnique { id, ids } => {
+                let given: Vec<Id> = id.into_iter().chain(ids).collect();
+                let first = given.first().and_then(|i| m.instances.get(i)).map(|i| i.def);
+                let (now, made) = self.model.make_unique_many(self.ctx, &given)?;
+                let mut reply = json!({"component": first.and_then(|d| now.get(&d)), "components": now.values().collect::<Vec<_>>()});
+                if !made {
+                    reply["unchanged"] = json!(true);
+                }
+                reply
+            }
+            Command::ReplaceComponent { ids, component, asset, align } => {
+                let target = match (component, asset.as_deref()) {
+                    (Some(component), None) => Target::Component(component),
+                    (None, Some(asset)) => Target::Asset(asset),
+                    _ => bail!("replace_component takes exactly one of component (an id in the model) or asset (a built-in)"),
+                };
+                let ctx = self.ctx;
+                let limit = Some(if self_untrusted { UNTRUSTED_COPY_SECONDS } else { REPLACE_SECONDS });
+                replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
+            }
+            Command::ReplaceComponentFile { ids, path, align } => {
+                let ctx = self.ctx;
+                let limit = Some(if self_untrusted { UNTRUSTED_COPY_SECONDS } else { REPLACE_SECONDS });
+                let target = Target::File(&path);
+                replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
             }
             Command::Connected { id, all } => {
                 let (faces, edges) = m.connected(id, all)?;
@@ -323,6 +344,56 @@ impl Engine {
             }
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
+    }
+
+    fn open_for_editing(&mut self, id: Id) -> Result<Value> {
+        let m: &mut Model = active_model!(self);
+        // going inside a locked group or component to draw there is editing it
+        m.check_unlocked(&[id])?;
+        if m.groups.contains_key(&id) {
+            m.active_group = Some(id);
+            return Ok(json!({"editing_group": id}));
+        }
+
+        let placed = m.instances.get(&id).map(|i| i.def);
+        let Some(component) = placed else { bail!("{id} is not a group or component placement") };
+        // (nothing drawn inside could be placed: there is no way back from a point to where it was)
+        if !m.instances[&id].transform.inverse().is_finite() {
+            bail!("this copy is scaled to nothing, so it can't be opened; set its size first, or open another copy");
+        }
+
+        let stale_group = self.model.definitions.get(&component).is_some_and(|d| d.model.active_group.is_some());
+        if stale_group {
+            std::sync::Arc::make_mut(&mut self.model.definitions.get_mut(&component).unwrap().model).active_group = None;
+        }
+
+        self.open_path.push(id);
+        self.follow_open_path();
+        Ok(json!({"editing": component}))
+    }
+
+    fn close_editing(&mut self, all: bool) -> Value {
+        loop {
+            let m: &mut Model = active_model!(self);
+            if m.active_group.is_some() {
+                m.active_group = m.active_group.and_then(|g| m.groups.get(&g)).and_then(|g| g.parent);
+            } else if self.open_path.pop().is_some() {
+                self.follow_open_path();
+            }
+
+            let outermost = self.open_path.is_empty() && self.model.active_group.is_none();
+            if !all || outermost {
+                return json!({});
+            }
+        }
+    }
+
+    fn components(&self) -> Value {
+        let m = &self.model;
+        json!({"components": m.definitions.iter().map(|(id, d)| json!({
+            "id": id, "name": d.name, "faces": d.model.faces.len(),
+            "placed": m.instances.values().filter(|i| i.def == *id).count(),
+        })).collect::<Vec<_>>()})
     }
 }
 

@@ -1,16 +1,18 @@
 import * as THREE from "three";
 import type { MaterialInfo } from "../engine";
+import { outlineOffset, type Offset } from "./depth";
 import { fitSize, keptSide, maxSide, TEXTURE_CACHE_BYTES, textureBytes, trimCache } from "./texturelimits";
 
-/** Back faces pushed out by a few screen pixels: a silhouette outline. */
-export function profileMaterial(color: number, px: number, clip: THREE.Plane[]): THREE.MeshBasicMaterial {
+/** Back faces pushed out by a few screen pixels: a silhouette outline. `faces`: how far back the faces themselves are. */
+export function profileMaterial(color: number, px: number, clip: THREE.Plane[], faces: Offset): THREE.MeshBasicMaterial {
   // An inverted hull: the back faces, pushed out a few pixels. Where a back face
   // is itself in view (the back of a single-face wall, the inside of an open
-  // box) the hull lies at the face's own depth, so it must lose to it: faces
-  // take polygonOffset 1/1, and shifting the hull ~2 px along its own plane
-  // moves its depth by ~2 slopes more, so 4/4 keeps it behind (#253: speckled
-  // walls with profiles on). Real silhouettes still show: nothing covers them.
-  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, clippingPlanes: clip, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 });
+  // box) the hull lies at the face's own depth, so it must lose to it: shifting
+  // the hull ~2 px along its own plane moves its depth by ~2 slopes, so it goes
+  // that much further back than the faces (#253: speckled walls with profiles
+  // on). Real silhouettes still show: nothing covers them.
+  const back = outlineOffset(faces);
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, clippingPlanes: clip, polygonOffset: true, polygonOffsetFactor: back.factor, polygonOffsetUnits: back.units });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.profilePx = { value: px };
     shader.vertexShader = shader.vertexShader

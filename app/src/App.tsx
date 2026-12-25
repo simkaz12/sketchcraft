@@ -1,3 +1,4 @@
+import { inContext, levelKey, selectable } from "./editcontext";
 import { LocaleProvider, useLocale } from "./locale";
 import { PlaySession, type PlayHud } from "./play/session";
 import { PlayOverlay, PLAY_PLUGIN } from "./play/overlay";
@@ -11,7 +12,7 @@ import { keyedAfter, type Edit } from "./animkey";
 import { TimeSlider } from "./timeslider";
 import { DopeSheetWindow, GraphEditorWindow } from "./dopesheet";
 import { ChannelBox, ChannelPanel, type PanelTab } from "./channelbox";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { Welcome, startWords, welcomeAtStart } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
@@ -65,6 +66,7 @@ import { ArchPanel } from "./archpanel";
 import { FloorsPanel } from "./floorspanel";
 import { CamerasSection, PrevizPanel } from "./previzpanel";
 import { TagStyles } from "./tagstyles";
+import { farCamera, readSceneRender, renderClock, type SceneRender } from "./renderlooks";
 import { RenderDialog } from "./renderdialog";
 import { LivePanel } from "./livepanel";
 import { liveAvailable } from "./viewport/live";
@@ -73,6 +75,8 @@ import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
 import { useNavlib } from "./navlib";
+import { previewOpen } from "./modelpreview";
+import { inOneStep, mayReplace } from "./startfresh";
 import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
 import { editTyped, isAndroidUA, isOpaqueKey, typedToken } from "./typedkeys";
 import { keymap, keyText, useKeymap } from "./keymapstore";
@@ -92,9 +96,8 @@ import { savedSettings, store } from "./skins";
 import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary } from "./assemblies";
 import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
-import { AiPanel } from "./aibox";
+import { aiHere, AiPanel } from "./aipanel";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
-import { labsAi } from "./labs";
 import { useLook } from "./uselook";
 import { CommandPalette, type Command } from "./palette";
 import { useHeaderFit } from "./headerfit";
@@ -131,6 +134,9 @@ import { DebugWindow } from "./debug/window";
 import { PluginsMovedNotice } from "./pluginsnotice";
 import { PLUGINS_UI } from "./pluginsui";
 import { useMatches } from "./menubar";
+import { onBackKey, pressEscape } from "./backkey";
+import { dialogOpen } from "./sheet";
+import { PHONE, PhoneDock, PhoneHandle, PhonePicked, PhoneViewButtons, PhoneWorkspaces, TABLET } from "./phoneui";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
 import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
 import { ImportReportDialog } from "./importreportdialog";
@@ -303,19 +309,28 @@ function ModelingApp() {
     }
   }, [styles.help]);
   const [section, setSection] = useState(false);
+  const renderSettings = useRef<SceneRender | undefined>(undefined);
+  const rememberRender = useCallback((settings: SceneRender) => { renderSettings.current = settings; }, []);
   /** what a scene remembers besides the camera: the style and the section cut */
   const sceneProps = () => {
     const sp = api.current?.sectionPlane();
     // Live render is a way of looking, not part of the model's style: a saved scene does not bring it back
     const { live: _live, liveQuality: _q, liveExposure: _x, liveEdges: _e, ...style } = styles;
-    return { style, section: sp ? [...sp.origin, ...sp.normal] : null };
+    const render = renderSettings.current;
+    return {
+      style: render ? { ...style, render: { ...render, hdri: scene?.hdri } } : style,
+      section: sp ? [...sp.origin, ...sp.normal] : null,
+      ...(render?.sunMode === "real" ? { sun_date: render.date, sun_time: renderClock(render.minutes) } : {}),
+    };
   };
   /** go to a scene: its tags, hidden things, style and section cut, then its camera */
   const showView = async (v: { name: string; eye: Vec3; target: Vec3; fov: number; photo?: string | null }) => {
     const r = await run({ cmd: "show_view", name: v.name });
     api.current?.goTo({ eye: v.eye, target: v.target, fov: v.fov, photo: v.photo ?? undefined });
     if (!r.ok || r.style == null) return; // a camera-only scene
-    setStyles((s) => styleForModel(s, r.style as Partial<Styles>));
+    const { render, ...style } = r.style as Partial<Styles> & { render?: unknown };
+    renderSettings.current = readSceneRender(render);
+    setStyles((s) => styleForModel(s, style));
     const sec = r.section as number[] | null | undefined;
     if (sec && sec.length === 6) api.current?.setSection([sec[0], sec[1], sec[2]], [sec[3], sec[4], sec[5]]);
     else {
@@ -565,7 +580,16 @@ function ModelingApp() {
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
-  const refresh = useCallback(async () => (setScene(await loadScene()), liveLinkRef.current?.notify()), []);
+  // when the model on screen was asked for, and when a plugin last changed the model: the two can cross on the way
+  const sceneAsked = useRef(0);
+  const pluginAt = useRef(0);
+  const refresh = useCallback(async () => {
+    const at = performance.now();
+    const next = await loadScene();
+    sceneAsked.current = at;
+    setScene(next);
+    liveLinkRef.current?.notify();
+  }, []);
 
   const desktopFiles = inTauri && !onMobileApp;
   const [recent, setRecent] = useState<RecentFile[]>([]);
@@ -576,21 +600,24 @@ function ModelingApp() {
   useEffect(() => { if (desktopFiles) void recents.load(); }, [desktopFiles, recents]);
 
   const runInner = useCallback(
-    async (cmd: Record<string, unknown>): Promise<Reply> => {
+    async (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
       const started = performance.now();
       const r = await exec(cmd);
+      if (r.ok && (cmd.cmd === "new" || cmd.cmd === "open" || cmd.cmd === "restore_backup")) renderSettings.current = undefined;
       // A large scene can take seconds to redraw. Record a successful file operation first.
       if (!onMobileApp && !inWasm && r.ok && (cmd.cmd === "open" || cmd.cmd === "save") && typeof cmd.path === "string") await recents.add(cmd.path);
       const stepping = cmd.cmd === "undo" || cmd.cmd === "redo";
       // (a save refused because the file changed on disk is not an error to show: the caller asks what to do)
-      if (!r.ok && !r.conflict) say(r.error ?? trRef.current("app.didntWork"), true);
-      else if (stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
+      const quiet = how?.quiet === true;
+      if (!r.ok && !r.conflict) {
+        if (!quiet) say(r.error ?? trRef.current("app.didntWork"), true);
+      } else if (!quiet && stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
       else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
-      else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
+      else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" || cmd.cmd === "replace_component_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
       // a slow one (a big model's) says it ran: the picture changes late, and nothing else shows that the key was taken (#559)
-      if (r.ok && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
+      if (r.ok && !quiet && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
       return r;
     },
     [refresh, say, recents]
@@ -598,6 +625,8 @@ function ModelingApp() {
 
   // a command that takes more than a moment (a big model's undo, a group opened, a tag turned off) shows a small sign that it is working (#559)
   const [working, setWorking] = useState(0);
+  // a window's picture of the model; a new function for each scene, so the window takes it again when the model has changed
+  const pictureOf = useCallback((what: Sel) => api.current?.pictureOf(what, 900, 1040) ?? null, [scene]);
   const pendingActions = useRef(0);
   // The dialog captures its camera at mount. Don't capture the blank startup
   // view or the previous file while an open is still waiting for its scene.
@@ -631,7 +660,20 @@ function ModelingApp() {
     },
     []
   );
-  const run = useCallback((cmd: Record<string, unknown>): Promise<Reply> => withBusy(() => runInner(cmd)), [withBusy, runInner]);
+  const run = useCallback(
+    (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
+      // while a window shows a preview its step is the newest one: a person's Undo or Redo (key, menu, button) waits, or it would move that step and not their own. The window's own take-back is quiet and checked by revision.
+      // another model in its place (a file opened from Finder, say) would keep the preview nobody applied one Undo away
+      if ((cmd.cmd === "new" || cmd.cmd === "open") && previewOpen()) {
+        say(trRef.current("preview.closeFirst"), true);
+        return Promise.resolve({ ok: false, error: trRef.current("preview.closeFirst") });
+      }
+      if ((cmd.cmd === "undo" || cmd.cmd === "redo") && !how?.quiet && cmd.if_rev === undefined && previewOpen()) return Promise.resolve({ ok: false, error: "Close the window first" });
+      const send = inContext(() => sceneRef.current, (local): Promise<Reply> => withBusy(() => runInner(local, how)));
+      return send(cmd);
+    },
+    [withBusy, runInner, say]
+  );
 
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
   // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
@@ -688,6 +730,7 @@ function ModelingApp() {
   const runForPlugin = useCallback(
     async (cmd: Record<string, unknown>, plugin?: Plugin): Promise<Reply> => {
       const r = await execPlugin(cmd, plugin?.id);
+      pluginAt.current = performance.now();
       if (!r.ok) {
         const said = cleanLabel(r.error, 300) || trRef.current("app.didntWork");
         say(plugin ? trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(said)) : said, true);
@@ -932,7 +975,7 @@ function ModelingApp() {
   const askPhotoCraft = () => {
     if (!photocraftHere) return say(tr("pc.desktop"), true);
     if (!scene) return;
-    void editInPhotoCraft(scene, targetIds(sel), sel, run, say, tr);
+    void editInPhotoCraft(selectable(scene), targetIds(sel), sel, run, say, tr);
   };
   // Paint in TextureCraft: asks the desktop side again (the menu may be stale, e.g. from the palette), and says so when it
   // isn't installed
@@ -944,7 +987,7 @@ function ModelingApp() {
       return say(tr("tc.missing"), true);
     }
     setTextureCraft(true);
-    void paintInTextureCraft({ run, reload: loadScene, say, t: tr }, scene, targetIds(sel), sel);
+    void paintInTextureCraft({ run, reload: loadScene, say, t: tr }, selectable(scene), targetIds(sel), sel);
   };
   // Fix model / Check model: one engine command (one undo step); the toast says what it did
   const askFixModel = async (dryRun: boolean) => {
@@ -1010,7 +1053,7 @@ function ModelingApp() {
     say(tr("thicken.done").replace("{n}", () => String(n)).replace("{d}", () => formatLength(Math.abs(t.distance), units)), false, true);
   };
   const askExportTexture = () => {
-    const name = scene ? paintMaterialOf(scene, sel) ?? scene.materials.find((m) => m.texture && m.name.startsWith("Paint "))?.name ?? null : null;
+    const name = scene ? paintMaterialOf(selectable(scene), sel) ?? scene.materials.find((m) => m.texture && m.name.startsWith("Paint "))?.name ?? null : null;
     if (!scene || !name) return say(tr("tp.nomat"), true);
     void exportTexture(scene, name, run, say, tr("tp.exported"), { noPicture: tr("tp.noPictureShort"), pngImage: tr("render.savePng") });
   };
@@ -1024,7 +1067,7 @@ function ModelingApp() {
     if (api.current?.inCage()) return;
     const id = sel.groups.length === 1 && !sel.instances.length && !sel.faces.length ? sel.groups[0] : sel.instances.length === 1 && !sel.groups.length && !sel.faces.length ? sel.instances[0] : null;
     if (id == null) return say(tr("app.subdSelect").replace("{how}", () => String(tr("app.subdHow"))), true);
-    if (scene?.cages?.[String(id)]) return openCage(id);
+    if (scene && selectable(scene).cages?.[String(id)]) return openCage(id);
     setSubdividing({ id, component: sel.instances.length === 1 });
   };
   const doSubdivide = async (o: SubdivideOptions) => {
@@ -1142,15 +1185,29 @@ function ModelingApp() {
     }
   };
 
-  // drop selections that no longer exist
+  // Stepping in or out of a group or component clears the selection, and what no longer exists drops out of it. A
+  // plugin opens and closes groups as it builds, so a model from halfway its work says nothing about the selection:
+  // neither yours nor the one the plugin makes at the end. The next one does.
+  const level = scene ? levelKey(scene) : "";
+  const levelSeen = useRef(level);
+  const selectionChecked = useRef(0);
+  const pluginBusy = runningPlugins.length > 0;
   useEffect(() => {
     if (!scene) return;
-    const f = new Set(scene.faces.map((x) => x.id));
-    const e = new Set(scene.edgeList.map((x) => x.id));
-    const g = new Set(scene.groups.map((x) => x.id));
-    const i = new Set(scene.instances.map((x) => x.id));
+    const moved = levelSeen.current !== "" && levelSeen.current !== level;
+    if (sceneAsked.current < pluginAt.current || (moved && pluginBusy)) return;
+    const byPlugin = pluginAt.current > selectionChecked.current;
+    selectionChecked.current = sceneAsked.current;
+    levelSeen.current = level;
+    if (moved && !byPlugin) setSel(EMPTY);
+    const shown = selectable(scene);
+    const f = new Set(shown.faces.map((x) => x.id));
+    const e = new Set(shown.edgeList.map((x) => x.id));
+    const g = new Set(shown.groups.map((x) => x.id));
+    const i = new Set(shown.instances.map((x) => x.id));
     setSel((s) => ({ faces: s.faces.filter((x) => f.has(x)), edges: s.edges.filter((x) => e.has(x)), groups: s.groups.filter((x) => g.has(x)), instances: s.instances.filter((x) => i.has(x)) }));
-  }, [scene]);
+  }, [scene, level, pluginBusy]);
+  const animSel = scene?.editing != null ? EMPTY : sel;
 
   const chooseTool = useCallback((t: Tool) => {
     setTool(t);
@@ -1180,13 +1237,22 @@ function ModelingApp() {
     backAsked.current = true;
     void run({ cmd: "lay_out_parts", on: false });
   }, [run]);
-  const { skin, wearSkin, follow, setFollow, wsId, layout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
+  const { skin, wearSkin, follow, setFollow, wsId, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
   // tool sets and panels pulled out, docked and locked (#627): a desktop pointer only, kept per layout and workspace
+  // a phone has one screen of its own (phoneui.tsx), whatever layout was picked for bigger ones: one bar, the tools by the
+  // thumb, and the panels in one drawer that is closed until it is asked for
+  const phoneUi = useMatches(PHONE);
+  const layout = phoneUi ? "floating" : chosenLayout;
+  const tabletUi = useMatches(TABLET) && layout !== "web" && layout !== "desktop";
   const movable = useDesktop();
   const setName = useSetName();
   const arr = useArrangement(`${layout}/${wsId}`, movable);
   // Layout: the paper covers the 3D view, which stays loaded (and paused) underneath
   const inLayout = wsId === "layout";
+  const [drawer, setDrawer] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const oneSide = oneSidebar(layout) || phoneUi;
+  useEffect(() => (setDrawer(false), setViewsOpen(false)), [wsId, phoneUi]);
   wsIdRef.current = wsId;
   // Animate (#412): offered when the Animation timeline plugin is installed and on, or the model has keys (the same rule as the
   // dope sheet had in the Previz timeline); it stays while it is the workspace you are in
@@ -1202,7 +1268,7 @@ function ModelingApp() {
     async (cmd: Record<string, unknown>): Promise<Reply> => {
       const A = auto.current;
       const name = String(cmd.cmd);
-      if (!A.on || !A.scene || !["move", "rotate", "scale"].includes(name) || cmd.copies || !Array.isArray(cmd.ids)) return run(cmd);
+      if (!A.on || !A.scene || A.scene.editing != null || !["move", "rotate", "scale"].includes(name) || cmd.copies || !Array.isArray(cmd.ids)) return run(cmd);
       const all = cmd.ids as number[];
       const keyed = all.filter((id) => A.scene!.anim?.tracks[String(id)]);
       if (!keyed.length) return run(cmd);
@@ -1279,9 +1345,10 @@ function ModelingApp() {
     const c = clip.current;
     if (!c) return say(tr("app.nothingToPaste"), true);
     // a copy (not a cut), not in place: it rides on the cursor and a click puts it down, as in SketchUp
-    if (!inPlace && !c.cut && api.current && scene && c.ids.every((i) => scene.faces.some((f) => f.id === i) || scene.edgeList.some((e) => e.id === i) || scene.groups.some((g) => g.id === i) || scene.instances.some((x) => x.id === i))) {
+    const shown = scene && selectable(scene);
+    if (!inPlace && !c.cut && api.current && shown && c.ids.every((i) => shown.faces.some((f) => f.id === i) || shown.edgeList.some((e) => e.id === i) || shown.groups.some((g) => g.id === i) || shown.instances.some((x) => x.id === i))) {
       const has = (list: { id: number }[]) => c.ids.filter((i) => list.some((x) => x.id === i));
-      setSel({ faces: has(scene.faces), edges: has(scene.edgeList), groups: has(scene.groups), instances: has(scene.instances) });
+      setSel({ faces: has(shown.faces), edges: has(shown.edgeList), groups: has(shown.groups), instances: has(shown.instances) });
       api.current.grabCopy(c.ids);
       chooseTool("move");
       return say(tr("app.clickWhere"));
@@ -1294,17 +1361,19 @@ function ModelingApp() {
       await run({ cmd: "delete", ids: c.ids });
       clip.current = { ids, cut: false };
     }
-    let sc = await loadScene();
+    let loaded = await loadScene();
+    let sc = selectable(loaded);
     const has = (list: { id: number }[]) => ids.filter((i) => list.some((x) => x.id === i));
     if (inPlace && sc.activeGroup != null) {
       // into the open group (groups and components move in; loose faces stay where they were made)
       const movable = [...has(sc.groups), ...has(sc.instances)].filter((i) => (sc.groups.find((g) => g.id === i)?.parent ?? sc.instances.find((x) => x.id === i)?.parent ?? null) !== sc.activeGroup);
       if (movable.length) {
         await run({ cmd: "set_parent", ids: movable, parent: sc.activeGroup });
-        sc = await loadScene();
+        loaded = await loadScene();
+        sc = selectable(loaded);
       }
     }
-    setScene(sc);
+    setScene(loaded);
     setSel({ faces: has(sc.faces), edges: [], groups: has(sc.groups), instances: has(sc.instances) });
     if (inPlace) return say(tr("app.pastedInPlace"));
     chooseTool("move");
@@ -1327,12 +1396,13 @@ function ModelingApp() {
   /** Select All: everything in the group you're in (or the whole model) */
   const selectAll = () => {
     if (!scene) return;
-    const inGroup = scene.activeGroup;
+    const shown = selectable(scene);
+    const inGroup = shown.activeGroup;
     setSel({
-      faces: scene.faces.filter((f) => f.group === inGroup || (inGroup == null && f.group == null)).map((f) => f.id),
+      faces: shown.faces.filter((f) => f.group === inGroup || (inGroup == null && f.group == null)).map((f) => f.id),
       edges: [],
-      groups: inGroup == null ? scene.groups.map((g) => g.id) : [],
-      instances: inGroup == null && scene.editing == null ? scene.instances.map((i) => i.id) : [],
+      groups: inGroup == null ? shown.groups.map((g) => g.id) : [],
+      instances: inGroup == null ? shown.instances.map((i) => i.id) : [],
     });
   };
   /** Edit › Grow / Shrink selection: the selected faces and edges, one step of neighbours more (or fewer) */
@@ -1355,9 +1425,9 @@ function ModelingApp() {
     if (op === "dissolve") say(tr("mesh.dissolved").replace("{n}", () => String(r.dissolved ?? 0)).replace("{left}", () => String(r.left ?? 0)));
     else say(tr("mesh.merged").replace("{n}", () => String(r.merged ?? 0)));
   };
-  /** Make Component (SketchUp's G) from the selected faces and groups */
+  /** Make Component (SketchUp's G) from the selected faces, groups and components */
   const makeComponent = async () => {
-    const ids = [...sel.faces, ...sel.groups];
+    const ids = [...sel.faces, ...sel.groups, ...sel.instances];
     if (!ids.length) return say(tr("app.selectFirst").replace("{key}", () => String(keyText("edit.makecomponent") || tr("palette.makeComponent"))), true);
     const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
     if (name) {
@@ -1379,6 +1449,13 @@ function ModelingApp() {
     const onKey = async (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
       const combo = comboFromEvent(e);
+      // a window shows a preview (Simplify, Bend/Taper/Twist): the model under it isn't the person's until Apply, so no
+      // shortcut changes it (Undo would move the wrong step, New would keep a preview nobody applied). Escape is the window's.
+      if (previewOpen()) {
+        // (a plain key such as Space still presses the button it is on)
+        if (combo?.startsWith("Mod+") && (keymap.resolved().byCombo.get(combo) || combo === "Mod+Y")) e.preventDefault();
+        return;
+      }
       // SubD mode has its own keys (the viewport handles them); only Undo and Redo work from here
       if (api.current?.inCage()) {
         const id = combo ? keymap.resolved().byCombo.get(combo) : undefined;
@@ -1389,7 +1466,7 @@ function ModelingApp() {
         return;
       }
       // Tab on a selected subdivision object: shape it (SubD mode)
-      if (e.key === "Tab" && sel.groups.length === 1 && scene?.cages?.[String(sel.groups[0])]) {
+      if (e.key === "Tab" && sel.groups.length === 1 && scene && selectable(scene).cages?.[String(sel.groups[0])]) {
         e.preventDefault();
         api.current?.editCage(sel.groups[0]);
         return;
@@ -1602,7 +1679,7 @@ function ModelingApp() {
       available: animOn || animateWs,
       autoKey: autoKeyOn,
       key: (kind) => {
-        const ids = [...sel.groups, ...sel.instances];
+        const ids = [...animSel.groups, ...animSel.instances];
         if (!ids.length) return say(tr("anim.pick"), true);
         const fps = scene?.anim?.fps ?? 24;
         const at = snapFrame(animState().time, fps);
@@ -1610,19 +1687,19 @@ function ModelingApp() {
       },
       keyCamera: () => animActions.keyCamera(),
       toggleAuto: () => setAnim({ autoKey: !animState().autoKey }),
-      deleteKeys: () => void deleteKeysAt(run, [...sel.groups, ...sel.instances], animState().time),
+      deleteKeys: () => void deleteKeysAt(run, [...animSel.groups, ...animSel.instances], animState().time),
       copyKeys: () => {
-        const n = copyKeys(scene?.anim, [...sel.groups, ...sel.instances], snapFrame(animState().time, scene?.anim?.fps ?? 24));
+        const n = copyKeys(scene?.anim, [...animSel.groups, ...animSel.instances], snapFrame(animState().time, scene?.anim?.fps ?? 24));
         say(n ? tr("key.copied").replace("{n}", () => String(n)) : tr("key.nothingToCopy"), !n);
       },
       pasteKeys: () => {
         const fps = scene?.anim?.fps ?? 24;
-        void pasteKeys([...sel.groups, ...sel.instances], animState().time, fps).then((n) => (void refresh(), say(tr("anim.keyed").replace("{n}", () => String(n)).replace("{f}", () => String(toFrame(snapFrame(animState().time, fps), fps))))));
+        void pasteKeys([...animSel.groups, ...animSel.instances], animState().time, fps).then((n) => (void refresh(), say(tr("anim.keyed").replace("{n}", () => String(n)).replace("{f}", () => String(toFrame(snapFrame(animState().time, fps), fps))))));
       },
       canPaste: clipboardKeys() != null,
       tangent: (i) => {
         const fps = scene?.anim?.fps ?? 24;
-        void setTangent(scene?.anim, [...sel.groups, ...sel.instances], snapFrame(animState().time, fps), i).then((n) => (void refresh(), say(n ? tr("key.tangentSet").replace("{n}", () => String(n)) : tr("key.noKeysHere"), !n)));
+        void setTangent(scene?.anim, [...animSel.groups, ...animSel.instances], snapFrame(animState().time, fps), i).then((n) => (void refresh(), say(n ? tr("key.tangentSet").replace("{n}", () => String(n)) : tr("key.noKeysHere"), !n)));
       },
     },
     desktop: inTauri,
@@ -1695,16 +1772,19 @@ function ModelingApp() {
     setStyles: (patch) => setStyles((s) => ({ ...s, ...patch })),
     workspaceTo: (id) => switchWs(id as Parameters<typeof switchWs>[0]),
     showTab: (t) => {
-      if (!(oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showLeft)) editWs({ showLeft: true });
+      if (phoneUi) setDrawer(true);
+      else if (!(oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showLeft)) editWs({ showLeft: true });
       chooseTab(t);
     },
     // Vertical: Entity info lives in the Properties tab of the one sidebar
     showRightPanel: () => {
+      if (phoneUi) return setDrawer(true), chooseTab("properties");
       if (!oneSidebar(layout)) return ws.showRight || editWs({ showRight: true });
       if (!ws.showLeft && !ws.showRight) editWs({ showLeft: true });
       chooseTab("properties");
     },
     togglePanel: (side) => {
+      if (phoneUi) return setDrawer(!drawer);
       if (oneSidebar(layout)) {
         const on = ws.showLeft || ws.showRight;
         return editWs({ showLeft: !on, showRight: !on });
@@ -1816,6 +1896,21 @@ function ModelingApp() {
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
   const docName = currentFile ? currentFile.split("/").pop()!.replace(/\.sketchcraft$/, "") : tr("app.untitled");
   const selCount = selIds(sel).length;
+  // Android's Back: the drawer, then whatever Escape closes, then the tool in hand, the pick and the open group, then Layout
+  const backStep = useRef<() => boolean>(() => false);
+  backStep.current = () => {
+    const busy = playing || selCount > 0 || scene?.editing != null || scene?.activeGroup != null || tool !== "select";
+    // a window over the drawer is closed before it; the drawer goes before the pick it shows
+    if (drawer && !dialogOpen()) return setDrawer(false), true;
+    if (pressEscape()) return true;
+    if (inLayout) return L.item == null && switchWs("model"), true;
+    if (tool !== "select" && !playing) chooseTool("select");
+    return busy;
+  };
+  useEffect(() => {
+    const off = onBackKey(() => backStep.current());
+    return () => off();
+  }, []);
   // a picked model dimension is shown in Entity Info like a selection (#445)
   // picking a dimension shows its fields: the Channel Box's Attributes tab holds them
   useEffect(() => {
@@ -1831,21 +1926,22 @@ function ModelingApp() {
   }, [sel]);
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
-  const merged = oneSidebar(layout);
+  const merged = oneSide;
   const panelW = usePanelWidths();
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
-  // SketchCraft AI is in labs (labs.ts): hidden unless switched on
-  const aiOn = labsAi();
-  const tabs = panelTabs(wsId, layout, aiOn);
+  // it runs a program on the computer: not in a browser, not on a phone
+  const aiOn = aiHere();
+  const tabs = panelTabs(wsId, phoneUi ? "side" : layout, aiOn);
   const curTab = shownTab(tab, tabs);
   // the tray takes the place of the left panel (Components, Scenes and the Outliner are in it)
-  const trayLeft = trayShown(layout, tray) && !inLayout;
-  const showSide = !trayLeft && (ws.showLeft || (merged && ws.showRight));
-  // the top-bar SketchCraft AI button: show the side panel on its AI tab
+  const trayLeft = trayShown(layout, tray) && !inLayout && !phoneUi;
+  const showSide = phoneUi ? drawer : !trayLeft && (ws.showLeft || (merged && ws.showRight));
+  // the top-bar AI button: show the side panel on its AI tab
   const openAi = () => {
     // the Classic tray takes the side panel's place: put it away, or the AI tab is picked in a panel that can't show
     if (trayLeft) setTray(false);
-    if (!showSide) editWs(merged ? { showLeft: true, showRight: true } : { showLeft: true });
+    if (phoneUi) setDrawer(true);
+    else if (!showSide) editWs(merged ? { showLeft: true, showRight: true } : { showLeft: true });
     chooseTab("ai");
   };
   const chooseTab = (t: SideTab) => {
@@ -1927,7 +2023,7 @@ function ModelingApp() {
   );
   const texturesPanel = scene && (
     <Textures
-      scene={scene}
+      scene={selectable(scene)}
       paintMaterial={paintMaterial}
       choose={(n) => {
         setPaintMaterial(n);
@@ -1960,15 +2056,14 @@ function ModelingApp() {
       run={run}
       onToast={say}
       onWarehouse={() => setShowWarehouse(true)}
+      selected={sel.instances}
       place={(k) => {
-        // components and assets would land inside the open component's own table
-        if (k && scene.editing != null) return say(tr("app.closeFirst"), true);
         setPlacing(k);
         setTool(k ? "place" : "select");
       }}
     />
   );
-  const outlinerEl = scene && <Outliner scene={scene} sel={sel} setSel={setSel} run={run} byTag={!!styles.byTag} setByTag={setByTag} />;
+  const outlinerEl = scene && <Outliner scene={selectable(scene)} sel={sel} setSel={setSel} run={run} byTag={!!styles.byTag} setByTag={setByTag} />;
   const viewsEl = scene && <Views scene={scene} run={run} camera={() => ({ ...api.current!.camera(), ...sceneProps() })} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onPhotoScan={() => setShowScan(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
   // the Classic tray: the same panels, stacked and collapsible (tray.ts has the order)
   const trayOn = trayShown(layout, tray);
@@ -1990,7 +2085,7 @@ function ModelingApp() {
   );
   const trayPanels: Partial<Record<TrayPanel, ReactNode>> = scene
     ? {
-        entity: selCount > 0 ? <EntityInfo scene={scene} sel={sel} run={run} /> : dimPicked ? <DimensionInfo scene={scene} run={run} /> : <p className="tray-empty">{tr("app.trayEmpty")}</p>,
+        entity: selCount > 0 ? <EntityInfo scene={selectable(scene)} sel={sel} run={run} /> : dimPicked ? <DimensionInfo scene={scene} run={run} /> : <p className="tray-empty">{tr("app.trayEmpty")}</p>,
         materials: (
           <>
             {paintSwatches}
@@ -2018,12 +2113,12 @@ function ModelingApp() {
           {tr("menu.group")}
         </button>
       )}
-      {(sel.faces.length > 0 || sel.groups.length > 0) && (
+      {(sel.faces.length > 0 || sel.groups.length > 0 || sel.instances.length > 0) && (
         <button
           className="btn small"
           onClick={async () => {
             const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
-            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
+            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups, ...sel.instances], name }).then(() => setSel(EMPTY));
           }}
         >
           {tr("app.makeComponent")}
@@ -2096,7 +2191,7 @@ function ModelingApp() {
       sel={sel}
       run={run}
       box={selCount > 0 ? api.current?.selectionBox(sel) ?? null : null}
-      header={<EntityInfo scene={scene} sel={sel} run={run} modeling />}
+      header={<EntityInfo scene={selectable(scene)} sel={sel} run={run} modeling />}
       actions={arrangeButtons}
       paint={
         <>
@@ -2105,7 +2200,8 @@ function ModelingApp() {
         </>
       }
       layers={<Tags scene={scene} sel={sel} run={run} byTag={!!styles.byTag} setByTag={(on) => setStyles((s) => ({ ...s, byTag: on }))} />}
-      component={<ComponentSettings scene={scene} sel={sel} run={run} help={false} />}
+      component={<ComponentSettings scene={selectable(scene)} sel={sel} run={run} help={false} />}
+      onToast={say}
     />
   );
   // Model and Animate: the right panel is the Channel Box (#412). The Classic tray and the Web layout keep the panels they had.
@@ -2130,10 +2226,10 @@ function ModelingApp() {
           </>
         )
       }
-      outliner={outlinerEl}
+      outliner={phoneUi ? undefined : outlinerEl}
       script={scriptsShown ? <ScriptValues runner={scriptRunner} /> : undefined}
     >
-      <ChannelBox scene={scene} sel={sel} run={run} refresh={refresh} api={api} animate={wsId === "animate"} onToast={say} onGraph={() => setAnim({ graph: true })} onDisplay={() => setShowDisplay(true)} />
+      <ChannelBox scene={selectable(scene)} sel={sel} run={run} member={inContext(() => scene, exec)} refresh={refresh} api={api} animate={wsId === "animate" && scene.editing == null} onToast={say} onGraph={() => setAnim({ graph: true })} onDisplay={() => setShowDisplay(true)} />
     </ChannelPanel>
   );
   const oldInspector = (
@@ -2146,7 +2242,7 @@ function ModelingApp() {
         {scene && wsId === "design" && (
           <DesignPanel
             picked={selCount}
-            header={<EntityInfo scene={scene} sel={sel} run={run} modeling />}
+            header={<EntityInfo scene={selectable(scene)} sel={sel} run={run} modeling />}
             fill={paintSwatches}
             materials={texturesPanel}
             actions={arrangeButtons}
@@ -2163,7 +2259,7 @@ function ModelingApp() {
         {scene && wsId === "arch" && (
           <ArchPanel
             picked={selCount}
-            header={<EntityInfo scene={scene} sel={sel} run={run} />}
+            header={<EntityInfo scene={selectable(scene)} sel={sel} run={run} />}
             walls={archBuild("wall")}
             rooms={archBuild("room")}
             doors={archBuild("door")}
@@ -2237,7 +2333,7 @@ function ModelingApp() {
             live={liveAvailable() ? { on: !!styles.live, set: (on) => setStyles((s) => ({ ...s, live: on })), controls: livePanel(true) } : undefined}
           />
         )}
-        {scene && wsId !== "model" && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
+        {scene && wsId !== "model" && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && selCount > 0 && <EntityInfo scene={selectable(scene)} sel={sel} run={run} />}
         {selCount === 0 && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && documentSection}
         {wsId !== "design" && wsId !== "arch" && wsId !== "previz" && !(wsId === "model" && selCount > 0) && (
           <>
@@ -2296,9 +2392,9 @@ function ModelingApp() {
           </button>
         ))}
       </div>
-      <div id="side-tabpanel" role="tabpanel" aria-labelledby={`side-tab-${curTab}`} className={curTab === "properties" ? "inspector-body" : "section grow"}>
+      <div id="side-tabpanel" role="tabpanel" aria-labelledby={`side-tab-${curTab}`} className={curTab === "properties" ? "inspector-body" : curTab === "ai" ? "section grow ai-tab" : "section grow"}>
         {curTab === "properties" && inspector}
-        {curTab === "ai" && <AiPanel scene={scene} run={run} refresh={refresh} say={say} importFile={importFile} />}
+        {curTab === "ai" && <AiPanel scene={scene} sel={sel} refresh={refresh} />}
         {curTab === "pages" && <PagesPanel L={L} />}
         {curTab === "outliner" && outlinerEl}
         {scene && curTab === "library" && (
@@ -2381,7 +2477,52 @@ function ModelingApp() {
   const rightFloat = canDock ? panelStyle(arr.a, "right") : undefined;
   const panelClass = (id: "left" | "right") => (canDock && arr.a.panels[id] ? (arr.a.panels[id]!.at === "float" ? " floating" : ` at-${arr.a.panels[id]!.at}`) : "");
 
-  const sidePanel = (
+  const strip = scene && !showTimeline && !inLayout && (
+    <WorkspaceStrip
+      ws={wsId}
+      scene={scene}
+      sel={sel}
+      setSel={setSel}
+      run={run}
+      api={api}
+      section={section}
+      setSection={setSectionOn}
+      floorsInPanel={showSide && curTab === "floors"}
+      actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
+    />
+  );
+
+  // what is picked, on the phone's drawer
+  const onlyGroup = selCount === 1 ? scene?.groups.find((g) => g.id === sel.groups[0]) : undefined;
+  const onlyPart = selCount === 1 ? scene?.instances.find((i) => i.id === sel.instances[0]) : undefined;
+  const pickedBar = phoneUi && !inLayout && selCount > 0 && (
+    <PhonePicked
+      name={onlyGroup?.name || onlyPart?.name || (onlyGroup ? tr("cb.kind.group") : onlyPart ? tr("cb.kind.component") : tr("cb.nSelected").replace("{n}", () => String(selCount)))}
+      kind={onlyGroup?.name ? tr("cb.kind.group") : onlyPart?.name ? tr("cb.kind.component") : ""}
+      onMove={() => (setDrawer(false), chooseTool("move"))}
+      onCopy={() => (setDrawer(false), void copySelection(false).then(() => paste()))}
+      onDelete={() => void deleteSelection()}
+    />
+  );
+  // the closed drawer's edge: what is picked, or in Arch the floors
+  const peek = phoneUi && !drawer && !inLayout && !showTimeline && tool === "select" && (pickedBar || (wsId === "arch" && !!scene && scene.faces.length > 0));
+  const openDrawer = (on: boolean) => {
+    if (on && inLayout) chooseTab(L.viewport || L.item ? "properties" : "pages");
+    else if (on && selCount > 0) chooseTab("properties");
+    else if (on && wsId === "arch") chooseTab("floors");
+    setDrawer(on);
+  };
+
+  const sidePanel = phoneUi ? (
+    drawer && (
+      <aside className="panel left ph-drawer">
+        <PhoneHandle open set={openDrawer} />
+        {pickedBar}
+        {strip}
+        {sideBody}
+      </aside>
+    )
+  ) : (
     <aside className={`panel left${panelClass("left")}`} style={leftFloat}>
       {canDock && <PanelHandle id="left" home={home.left} label={tr("tab.objects")} arr={arr} />}
       {sideBody}
@@ -2389,7 +2530,7 @@ function ModelingApp() {
   );
 
   return (
-    <div className={`app ${arranged ? "arranged " : ""}${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? (barPlace ? "" : "dock-left") : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={{ ...panelW.style, ...gridStyle }}>
+    <div className={`app ${phoneUi ? "phone-ui " : tabletUi ? "tablet-ui " : ""}${arranged ? "arranged " : ""}${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${phoneUi ? "" : ws.dock === "left" ? (barPlace ? "" : "dock-left") : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={{ ...panelW.style, ...gridStyle }}>
       {layout === "desktop" ? (
         <header className={`su-top${hasNativeMenus() ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
@@ -2421,7 +2562,8 @@ function ModelingApp() {
               <i /> {tr("app.live")}
             </span>
           </div>
-          <div className="ws-switch" role="tablist" aria-label={tr("app.workspace")}>
+          {phoneUi && <PhoneWorkspaces list={shownWorkspaces} cur={wsId} onPick={switchWs} onCustomize={() => setShowWs(true)} />}
+          {!phoneUi && <div className="ws-switch" role="tablist" aria-label={tr("app.workspace")}>
             {shownWorkspaces.map((w) => (
               <button key={w.id} role="tab" aria-selected={wsId === w.id} className={wsId === w.id ? "on" : ""} title={tr(`app.ws.${w.id}.blurb`)} onClick={() => switchWs(w.id)}>
                 {tr(`app.ws.${w.id}.name`)}
@@ -2430,14 +2572,14 @@ function ModelingApp() {
             <button title={tr("app.customizeWsTip").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))} onClick={() => setShowWs(true)} aria-label={tr("app.customizeWs")}>
               ⋯
             </button>
-          </div>
+          </div>}
           <div className="top-actions">
             <button className="btn small ghost learn-btn" title={tr("app.learnTip")} onClick={() => (setShowWelcome(false), setShowLearn(true))}>
               {tr("learn.title")}{lessonsDone().length === 0 && <i className="learn-dot" aria-label={tr("app.new")} />}
             </button>
             {aiOn && (
-              <button className="btn small ghost ai-btn" data-testid="ai-btn" title={tr("app.aiTip")} onClick={openAi}>
-                <span className="ai-long">SketchCraft </span>AI
+              <button className="btn small ghost ai-btn" data-testid="ai-btn" title={tr("ai.tip")} onClick={openAi}>
+                {tr("tab.ai")}
               </button>
             )}
             <button className="btn small ghost skin-btn" title={tr("app.themesTip")} onClick={() => setShowSkins(true)}>
@@ -2471,23 +2613,17 @@ function ModelingApp() {
         className={`stage${padUi.open ? " pad-open" : ""}${scriptsShown ? " scripts-open" : ""}`}
         style={{ ...(padUi.open ? { "--pad-w": `${clampWidth(padUi.width, window.innerWidth)}px` } : {}), ...(scriptsShown ? { "--scripts-h": `${clampHeight(scripts.height, window.innerHeight)}px` } : {}) } as CSSProperties}
       >
-        {/* phones held upright: show or hide the panels under the view, so the model can have the whole screen (CSS shows these only there) */}
-        <div className="panel-toggles" role="group" aria-label={tr("tab.panel")}>
-          {merged ? (
-            <button className={menuCtx.showLeft ? "on" : ""} aria-pressed={menuCtx.showLeft} onClick={() => menuCtx.togglePanel("left")}>
-              {tr("tab.panel")}
-            </button>
-          ) : (
-            <>
-              <button className={ws.showLeft ? "on" : ""} aria-pressed={ws.showLeft} onClick={() => menuCtx.togglePanel("left")}>
-                {tr("tab.objects")}
-              </button>
-              <button className={ws.showRight ? "on" : ""} aria-pressed={ws.showRight} onClick={() => menuCtx.togglePanel("right")}>
-                {tr("tab.properties")}
-              </button>
-            </>
-          )}
-        </div>
+        {(phoneUi || tabletUi) && (
+          <PhoneViewButtons
+            views={viewsOpen}
+            setViews={inLayout ? undefined : setViewsOpen}
+            onFit={inLayout ? undefined : () => api.current?.fit()}
+            panels={drawer}
+            onPanels={phoneUi ? () => openDrawer(!drawer) : undefined}
+          >
+            {phoneUi && !inLayout && tool === "paint" && chip}
+          </PhoneViewButtons>
+        )}
         <Viewport
           onHideHelp={() => {
             setStyles((s) => ({ ...s, help: false }));
@@ -2564,7 +2700,7 @@ function ModelingApp() {
                 ))}
               </select>
               {aiOn && (
-                <button className="su-icon" data-testid="ai-btn" onClick={openAi} title={tr("app.aiTip2")} aria-label="SketchCraft AI">
+                <button className="su-icon" data-testid="ai-btn" onClick={openAi} title={tr("ai.tip")} aria-label={tr("tab.ai")}>
                   {RAIL_ICONS.ai()}
                 </button>
               )}
@@ -2599,14 +2735,14 @@ function ModelingApp() {
 
         {!inLayout && (
         <>
-        {!barPlace && sorted.bar.length + sorted.plugins.length > 0 && (
+        {!phoneUi && !barPlace && sorted.bar.length + sorted.plugins.length > 0 && (
         <Toolbar groups={sorted.bar} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={sorted.plugins.length ? allExtra : []}
           grip={movable ? (g, first) => { const id = first && canDock ? MAIN : sorted.plugins.includes(g[0]) ? PLUGIN_SET : g[0]; return <Grip unit={{ kind: "set", id }} label={setName(id)} arr={arr} of={id === MAIN ? ".toolbar" : ".tool-group"} tools={g} docks={canDock} />; } : undefined}>
           {!paintMoved && chip}
         </Toolbar>
         )}
 
-        <div className={`views${viewsMore ? " more" : ""}`}>
+        <div className={`views${viewsMore ? " more" : ""}${viewsOpen ? " open" : ""}`}>
           {/* scene tabs, one click away (SketchUp): always in the Desktop layout, in the others once there are scenes */}
           {(layout === "desktop" || (scene?.views.length ?? 0) > 0) && (
             <>
@@ -2710,7 +2846,7 @@ function ModelingApp() {
         </div>
 
         <form
-          className="measure"
+          className={`measure${tool === "select" && !typed ? " idle" : ""}`}
           onSubmit={(e) => {
             e.preventDefault();
             submitTyped(typed);
@@ -2721,27 +2857,24 @@ function ModelingApp() {
         </>
         )}
 
-        {scene && !showTimeline && !inLayout && (
-          <WorkspaceStrip
-            ws={wsId}
-            scene={scene}
-            sel={sel}
-            setSel={setSel}
-            run={run}
-            api={api}
-            section={section}
-            setSection={setSectionOn}
-            floorsInPanel={showSide && curTab === "floors"}
-            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
-          />
+        {!phoneUi && strip}
+        {peek && (
+          <div className="ph-peek">
+            <PhoneHandle open={false} set={openDrawer} />
+            {pickedBar || (
+              <button className="ph-peek-row" onClick={() => openDrawer(true)}>
+                <b>{tr("arch.floorsTab")}</b>
+              </button>
+            )}
+          </div>
         )}
         <UpdateCard />
         {PLUGINS_UI && <PluginsMovedNotice onGet={() => openPlugins("browse")} />}
         {scene && showTimeline && <TimelinePanel scene={scene} run={run} api={api} setTool={chooseTool} onToast={say} onLocation={() => setShowLocation(true)} onClose={() => setShowTimeline(false)} />}
-        {scene && (animateWs || animWindows > 0) && <AnimDriver view={() => api.current} scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} keys={animateWs} />}
+        {scene && (animateWs || animWindows > 0) && <AnimDriver view={() => api.current} scene={scene} run={run} refresh={refresh} sel={animSel} onToast={say} keys={animateWs} />}
         {debugging && <DebugWindow scene={scene} onClose={() => setDebugging(false)} onReport={() => openLink("issues")} />}
-        {scene && (animWindows & 1) !== 0 && <DopeSheetWindow scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} onClose={() => setAnim({ sheet: false })} />}
-        {scene && (animWindows & 2) !== 0 && <GraphEditorWindow scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} onClose={() => setAnim({ graph: false })} />}
+        {scene && (animWindows & 1) !== 0 && <DopeSheetWindow scene={scene} run={run} refresh={refresh} sel={animSel} onToast={say} onClose={() => setAnim({ sheet: false })} />}
+        {scene && (animWindows & 2) !== 0 && <GraphEditorWindow scene={scene} run={run} refresh={refresh} sel={animSel} onToast={say} onClose={() => setAnim({ graph: false })} />}
         {scene && showDisplay && (
           <Sheet onClose={() => setShowDisplay(false)} label={tr("win.display")} className="display-settings" width={440}>
             <SheetHead title={tr("win.display").replace(/…$/, "")} note={tr("display.note")} />
@@ -2753,11 +2886,11 @@ function ModelingApp() {
               </div>
               {texturesPanel}
             </div>
-            <div className="sheet-actions">
+            <SheetFoot>
               <button className="btn primary" onClick={() => setShowDisplay(false)}>
-                {tr("cut.close")}
+                {tr("pos.done")}
               </button>
-            </div>
+            </SheetFoot>
           </Sheet>
         )}
         {showWelcome && (
@@ -2771,17 +2904,24 @@ function ModelingApp() {
             }}
             onClose={() => setShowWelcome(false)}
             onStart={async (s) => {
+              if (!(await mayReplace(scene, tr("replace.newTitle"), tr, askYesNo))) return;
               setShowWelcome(false);
-              await file.new();
-              await run({ cmd: "units", units: s.units });
+              // the new model, its units and its look are one undo step
+              await inOneStep(exec, async () => {
+                await file.new();
+                await run({ cmd: "units", units: s.units });
+              });
               setStyles((st) => ({ ...st, ...s.styles }));
               const w = startWords(s, tr);
               say(tr("app.newModelSay").replace("{name}", () => String(w.name.toLowerCase())).replace("{units}", () => String(w.units)));
             }}
-            onStarter={async (lines) => {
+            onStarter={async (name, lines) => {
+              if (!(await mayReplace(scene, tr("replace.startTitle").replace("{name}", () => name), tr, askYesNo))) return;
               setShowWelcome(false);
-              await file.new();
-              await runTemplate(lines);
+              await inOneStep(exec, async () => {
+                await file.new();
+                await runTemplate(lines);
+              });
             }}
             onExample={(name, data) => {
               setShowWelcome(false);
@@ -2833,7 +2973,7 @@ function ModelingApp() {
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
-        {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={layout} onLayout={setLayout} tray={tray} onTray={setTray} />}
+        {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={chosenLayout} onLayout={setLayout} tray={tray} onTray={setTray} />}
         {pluginForm && (
           <ErrorBoundary onError={() => pluginForm.done(null)} fallback={() => null}>
             <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} stop={pluginForm.stop} />
@@ -2855,7 +2995,6 @@ function ModelingApp() {
             onToast={say}
             // the model is placed like a Library file: click in the model where it goes
             onInsert={(path, name) => {
-              if (scene.editing != null) return say(tr("app.closeFirst"), true);
               setShowWarehouse(false);
               setPlacing(`file:${path}`);
               setTool("place");
@@ -2904,10 +3043,24 @@ function ModelingApp() {
             )}
           </div>
         )}
-        <AskHost />
         {showRender && api.current && (
           <RenderDialog
-            camera={() => api.current!.camera()}
+            initial={renderSettings.current}
+            remember={rememberRender}
+            saveScene={async () => {
+              const name = (await ask(tr("wsstrip.nameScene"), tr("wsstrip.sceneDefault").replace("{n}", () => String((scene?.views.length ?? 0) + 1))))?.trim();
+              if (name && api.current) {
+                if (scene?.views.some((v) => v.name === name) && !(await askYesNo(name, tr("save.overwrite"), tr("menu.save")))) return;
+                const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...sceneProps() });
+                if (r.ok) say(tr("render.sceneSaved").replace("{name}", () => name));
+              }
+            }}
+            camera={() => (styles.parallel ? farCamera(api.current!.camera()) : api.current!.camera())}
+            section={() => {
+              const sp = api.current?.sectionPlane();
+              return sp ? [...sp.origin, ...sp.normal] : null;
+            }}
+            look={(aspect) => api.current?.captureFrame(960, Math.round(960 / aspect)) ?? null}
             aspect={(() => {
               const c = document.querySelector(".viewport canvas") as HTMLCanvasElement | null;
               return c && c.clientHeight ? c.clientWidth / c.clientHeight : 1.6;
@@ -2923,9 +3076,10 @@ function ModelingApp() {
             onRenderCraft={photocraftHere ? askRenderCraft : undefined}
           />
         )}
+        <AskHost />
         {subdividing && (
           <SubdivideDialog
-            name={(subdividing.component ? scene?.instances.find((i) => i.id === subdividing.id)?.name : scene?.groups.find((g) => g.id === subdividing.id)?.name) || "this"}
+            name={(subdividing.component ? selectable(scene!).instances.find((i) => i.id === subdividing.id)?.name : selectable(scene!).groups.find((g) => g.id === subdividing.id)?.name) || "this"}
             component={subdividing.component}
             onGo={doSubdivide}
             onClose={() => setSubdividing(null)}
@@ -2935,26 +3089,27 @@ function ModelingApp() {
           <JoineryDialog
             kind={joint.kind}
             boards={joint.boards}
-            names={joint.boards.map((id) => scene.groups.find((g) => g.id === id)?.name ?? scene.instances.find((i) => i.id === id)?.name ?? `#${id}`) as [string, string]}
+            names={joint.boards.map((id) => selectable(scene).groups.find((g) => g.id === id)?.name ?? selectable(scene).instances.find((i) => i.id === id)?.name ?? `#${id}`) as [string, string]}
             units={stockUnits(scene.units || "m")}
             run={run}
             onSay={say}
             onClose={() => setJoint(null)}
           />
         )}
-        {showSimplify && <SimplifyDialog sel={sel} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
+        {showSimplify && <SimplifyDialog sel={sel} run={run} look={pictureOf} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
         {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
           <PrintCheckDialog
             sel={sel}
             run={run}
+            look={pictureOf}
             onFix={() => askFixModel(false)}
             onSelect={(s) => setSel({ ...EMPTY, ...s })}
             onClose={() => setShowPrintCheck(false)}
           />
         )}
-        {showDeform && <DeformDialog sel={sel} run={run} onSay={say} onClose={() => setShowDeform(false)} />}
+        {showDeform && <DeformDialog sel={sel} run={run} look={pictureOf} onSay={say} onClose={() => setShowDeform(false)} />}
         {importReport && <ImportReportDialog report={importReport} onClose={() => setImportReport(null)} />}
         {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}
@@ -3025,15 +3180,16 @@ function ModelingApp() {
             }}
           />
         )}
-        {scene && animateWs && <TimeSlider scene={scene} sel={sel} run={run} onToast={say} />}
-        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify, editCurve: (edge) => void api.current?.editCurve(edge) }, menuActions, tr)} />}
+        {scene && animateWs && <TimeSlider scene={scene} sel={animSel} run={run} onToast={say} />}
+        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(selectable(scene), sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify, editCurve: (edge) => void api.current?.editCurve(edge) }, menuActions, tr)} />}
       </main>
 
+      {phoneUi && !inLayout && <PhoneDock ws={wsId} tools={sorted.bar.flat()} extra={sorted.plugins.length ? allExtra : []} tool={tool} choose={(id) => chooseTool(id as Tool)} onCustomize={() => setShowWs(true)} />}
       {canDock && !inLayout && <ToolDocks sets={movedSets} arr={arr} look={setLook} />}
       {movable && !inLayout && <FloatingSets sets={movedSets} arr={arr} look={setLook} docks={canDock} />}
       {movable && <ArrangeLayer arr={arr} look={setLook} docks={canDock} />}
       {!merged && <aside className={`panel right${panelClass("right")}`} style={rightFloat}>{canDock && <PanelHandle id="right" home={home.right} label={tr("tab.properties")} arr={arr} />}{trayOn && !inLayout && !channelBoxOn ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
-      {layout !== "web" && (
+      {layout !== "web" && !phoneUi && (
         <>
           {/* the panels' inner edges: drag to make them wider or narrower (#338) */}
           {showSide && !merged && !trayLeft && !leftFloat && <PanelSplitter key={`l${sideOf("left")}`} panel=".app > .panel.left" edge={sideOf("left") === "left" ? "right" : "left"} side="left" set={panelW.set} label={tr("panel.resize")} />}

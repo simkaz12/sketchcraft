@@ -337,6 +337,11 @@
 }
 /* Command search (Shift+S) */
 
+/* the search closes with Escape or a click outside; its box reaches the corner */
+.sheet.palette .sheet-x {
+  display: none;
+}
+
 .sheet.palette {
   width: min(560px, calc(100vw - 32px));
   padding: 10px;

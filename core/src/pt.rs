@@ -495,6 +495,8 @@ pub struct PtOpts {
     pub ground_color: Option<[f32; 3]>,
     /// the sun's color: -1 cool (overcast blue) .. 0 daylight .. 1 warm (golden hour)
     pub warmth: f32,
+    /// a section cut, as `RenderOpts::clip`: only the direction's side is drawn, with its cut surfaces filled
+    pub clip: Option<[f64; 6]>,
 }
 
 impl Default for PtOpts {
@@ -514,6 +516,7 @@ impl Default for PtOpts {
             ground: true,
             ground_color: None,
             warmth: 0.0,
+            clip: None,
         }
     }
 }
@@ -554,7 +557,10 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
     let mut tex_by_name: HashMap<String, usize> = HashMap::new();
     let mut tris = Vec::new();
     let mut zmin = f32::MAX;
-    for f in m.world_faces() {
+    let faces = m.world_faces();
+    let cut = crate::cutaway::plane(o.clip);
+    let caps = cut.map(|c| crate::cutaway::caps(m, &faces, c)).unwrap_or_default();
+    for f in faces {
         crate::deadline::poll();
         let name = f.material.clone().unwrap_or_default();
         let color = f.color.unwrap_or(DEFAULT);
@@ -635,10 +641,41 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             if vc.any() {
                 tri.tint = [vc.tint(t[0]), vc.tint(t[1]), vc.tint(t[2])].map(Vec3::from);
             }
-            tris.push(tri);
+            match cut {
+                None => tris.push(tri),
+                Some((o, d)) => {
+                    let part = crate::render::clip_plane(&t, o, d);
+                    if part.len() == 3 && part[..] == t[..] {
+                        tris.push(tri);
+                        continue;
+                    }
+                    let tint = |p: Vec3| {
+                        let (u, v) = tri.bary(p);
+                        tri.tint[0] * (1.0 - u - v) + tri.tint[1] * u + tri.tint[2] * v
+                    };
+                    for k in 1..part.len().saturating_sub(1) {
+                        let (a, b, c) = (part[0].as_vec3(), part[k].as_vec3(), part[k + 1].as_vec3());
+                        // (a sliver the cut leaves has no area to hit)
+                        if (b - a).cross(c - a).length_squared() > 0.0 {
+                            tris.push(Tri { tint: [tint(a), tint(b), tint(c)], ..Tri::flat(a, b - a, c - a, n, mat) });
+                        }
+                    }
+                }
+            }
         }
     }
     smooth_normals(&mut tris);
+    for cap in caps {
+        mats.push(Mat { kind: Kind::Paint, color: Vec3::from(cap.color.map(srgb_to_linear)), rough: 1.0, metal: 0.0, tex: None, maps: None });
+        let mat = (mats.len() - 1) as u32;
+        for t in cap.tris {
+            let (a, b, c) = (t[0].as_vec3(), t[1].as_vec3(), t[2].as_vec3());
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            if n != Vec3::ZERO {
+                tris.push(Tri::flat(a, b - a, c - a, n, mat));
+            }
+        }
+    }
     Scene {
         studio: m.environment.as_deref() == Some("studio"),
         bvh: Bvh::build(tris),

@@ -72,7 +72,8 @@ impl Volume {
             // overhead up to 2.8 m above the floor
             return Volume::Prism { proj, rect, z: Some((floor - 0.02, z.max(floor + 2.8) + 0.05)), floor: Some(floor), half: None, views: v.scene.is_some() };
         }
-        let Some(d) = scale.filter(|_| !v.raster) else { return Volume::Raster };
+        // a LayOut page's fills and pictures wear materials, like a picture does
+        let Some(d) = scale.filter(|_| !v.raster && !v.page_art) else { return Volume::Raster };
         let Some(a) = v.anchor else { return Volume::All };
         let (look, _, views) = super::project::look_of(m, v, DVec3::ZERO);
         if look.length_squared() < 1e-12 {

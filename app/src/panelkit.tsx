@@ -3,7 +3,8 @@ import { useState } from "react";
 import { type Reply } from "./engine";
 import { formatLength, parseLength } from "./units";
 
-export type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
+/** `quiet`: the caller says what went wrong itself (a window that previews), so no message pops up over it */
+export type Run = (cmd: Record<string, unknown>, how?: { quiet?: boolean }) => Promise<Reply>;
 
 export { Outliner } from "./outliner";
 

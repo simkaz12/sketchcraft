@@ -5,7 +5,7 @@ import { useLocale } from "./locale";
 import type { Run } from "./panelkit";
 import { ROUND_MODES, roundCommand, roundFormStart, roundSummary, type RoundForm, type RoundMode } from "./roundcorner";
 import type { Sel } from "./selection";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 
 export function RoundCornerDialog({ sel, units, run, onClose, onSay, onDone }: { sel: Sel; units: string; run: Run; onClose: () => void; onSay: (text: string, bad?: boolean) => void; onDone: () => void }) {
   const { t } = useLocale();
@@ -52,10 +52,9 @@ export function RoundCornerDialog({ sel, units, run, onClose, onSay, onDone }: {
         </label>
       </div>
       {error && <p role="alert" style={{ color: "var(--bad, #e5383b)" }}>{error}</p>}
-      <div className="row gap" style={{ marginTop: 10 }}>
-        <button className="btn small primary" data-action="round-apply" onClick={() => void apply()}>{t("round.apply")}</button>
-        <button className="btn small ghost" onClick={onClose}>{t("cut.close")}</button>
-      </div>
+      <SheetFoot>
+        <button className="btn primary" data-action="round-apply" onClick={() => void apply()}>{t("round.apply")}</button>
+      </SheetFoot>
     </Sheet>
   );
 }

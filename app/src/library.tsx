@@ -1,6 +1,9 @@
 // The Library panel: assets, the model's components and saved parts, with thumbnails.
 import { cleanLabel } from "./pluginclean";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { replaceItems } from "./componentactions";
+import { ContextMenu } from "./contextmenu";
 import { ask } from "./ask";
 import { ASSETS, exec, type Scene } from "./engine";
 import { FIXTURE_GROUPS, FIXTURES, sizeText } from "./fixtures";
@@ -63,6 +66,7 @@ export function Library({
   onToast,
   textures,
   onWarehouse,
+  selected,
 }: {
   scene: Scene;
   place: (k: string | null) => void;
@@ -73,9 +77,11 @@ export function Library({
   textures?: { chosen: string | null; choose: (name: string) => void };
   /** open the Warehouse window (free models to insert) */
   onWarehouse?: () => void;
+  selected: number[];
 }) {
   const { t } = useLocale();
   const [q, setQ] = useState("");
+  const [menu, setMenu] = useState<{ x: number; y: number; tile: string } | null>(null);
   const [lib, setLib] = useState<{ dir: string; entries: LibEntry[] } | null>(null);
   const reload = async () => {
     const r = await exec({ cmd: "library" });
@@ -109,8 +115,21 @@ export function Library({
 
   const texTiles = textures ? scene.materials.filter((m) => m.texture && match(m.name)) : [];
 
+  const openMenu = (e: React.MouseEvent, key: string) => {
+    if (!selected.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, tile: key });
+  };
+
   const tile = (key: string, name: string, thumbKey: string, req: Record<string, unknown>, title: string, extra?: React.ReactNode) => (
-    <div key={key} className={`tile comp ${placing === key ? "on" : ""}`} title={title}>
+    <div
+      key={key}
+      className={`tile comp ${placing === key ? "on" : ""}`}
+      title={title}
+      data-tile={key}
+      onContextMenu={(e) => openMenu(e, key)}
+    >
       <button className="tile-hit" onClick={() => place(placing === key ? null : key)}>
         <span className="tile-art thumb-art">
           <Thumb k={thumbKey} req={req} />
@@ -272,6 +291,17 @@ export function Library({
         </details>
       )}
       <p className="hint-text">{t("library.shared")}</p>
+      {menu &&
+        selected.length > 0 &&
+        createPortal(
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            close={() => setMenu(null)}
+            items={replaceItems(menu.tile, selected, run)}
+          />,
+          document.body,
+        )}
     </>
   );
 }

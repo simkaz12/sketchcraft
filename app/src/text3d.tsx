@@ -7,7 +7,7 @@ import { type Reply, type Scene } from "./engine";
 import type { Cam } from "./Viewport";
 import { formatLength, parseLength } from "./units";
 import { useLocale } from "./locale";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 type Pt = [number, number];
@@ -185,28 +185,25 @@ export function Text3dDialog({ scene, run, camera, onClose, onToast }: { scene: 
           ))}
         </select>
       </label>
-      <div className="row gap">
-        <label className="field" style={{ flex: 1 }}>
-          <span>{tr("text3d.height")}</span>
-          <input className="num" value={height} onChange={(e) => setHeight(e.target.value)} />
-        </label>
-        <label className="field" style={{ flex: 1 }}>
-          <span>{tr("text3d.depth")}</span>
-          <input className="num" value={depth} onChange={(e) => setDepth(e.target.value)} />
-        </label>
-      </div>
-      <label className="check">
+      <label className="field">
+        <span>{tr("text3d.height")}</span>
+        <input className="num" value={height} onChange={(e) => setHeight(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>{tr("text3d.depth")}</span>
+        <input className="num" value={depth} onChange={(e) => setDepth(e.target.value)} />
+      </label>
+      <label className="field check">
         <input type="checkbox" checked={flat} onChange={(e) => setFlat(e.target.checked)} /> {tr("text3d.flat")}
       </label>
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" disabled={busy || !text.trim()} onClick={place}>
-          {busy ? tr("text3d.making") : tr("text3d.place")}
-        </button>
-        <span style={{ flex: 1 }} />
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {tr("dialog.cancel")}
         </button>
-      </div>
+        <button className="btn primary" disabled={busy || !text.trim()} onClick={place}>
+          {busy ? tr("text3d.making") : tr("text3d.place")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

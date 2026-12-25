@@ -157,7 +157,7 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Check a received second message against the token and the nonce this connection's server chose. Only an absolute
-/// path to an existing .sketchcraft or .layout file is accepted.
+/// path to an existing .sketchcraft, .layout or .skp file is accepted.
 pub fn parse(msg: &[u8], token: &str, server_nonce: &str) -> Result<Request, Reject> {
     if msg.len() > MAX_MESSAGE {
         return Err(Reject::Oversize);

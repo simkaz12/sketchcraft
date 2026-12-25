@@ -63,3 +63,33 @@ fn undo_if_rev_leaves_someone_elses_work_alone() {
     assert_eq!(l.engine.model.faces.len(), 1);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A command that fails changes nothing, so the revision stays: an app that opened an empty model for a file that then
+/// can't be read may take the empty model back, and a step that landed meanwhile still stops it.
+#[test]
+fn a_failed_command_does_not_move_the_revision() {
+    let dir = std::env::temp_dir().join(format!("sc-failrev-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bad = dir.join("bad.skp");
+    std::fs::write(&bad, b"not a SketchUp file").unwrap();
+    let mut l = sketchcraft::live::Live::open(dir.join("m.sketchcraft"));
+    l.exec(&json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    let empty = l.exec(&json!({"cmd": "new"}))["rev"].clone();
+    for cmd in [json!({"cmd": "import_skp", "path": bad}), json!({"cmd": "import_obj", "path": dir.join("none.obj")}), json!({"cmd": "pushpull", "face": 999, "distance": 1})] {
+        let r = l.exec(&cmd);
+        assert_eq!((&r["ok"], &r["rev"]), (&json!(false), &empty), "{cmd}: {r}");
+    }
+    let r = l.exec(&json!({"cmd": "undo", "if_rev": empty}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(l.engine.model.faces.len(), 1, "the model that was open is back");
+    // a step that lands before the import fails: the old revision no longer undoes anything
+    let empty = l.exec(&json!({"cmd": "new"}))["rev"].clone();
+    l.exec(&json!({"cmd": "rect", "from": [5, 0, 0], "to": [6, 1, 0]}));
+    l.exec(&json!({"cmd": "import_skp", "path": bad}));
+    assert_eq!(l.exec(&json!({"cmd": "undo", "if_rev": empty}))["ok"], false);
+    assert_eq!(l.engine.model.faces.len(), 1);
+    // a change that works still counts
+    let before = l.exec(&json!({"cmd": "info"}))["rev"].as_u64().unwrap();
+    assert!(l.exec(&json!({"cmd": "rect", "from": [8, 0, 0], "to": [9, 1, 0]}))["rev"].as_u64().unwrap() > before);
+    std::fs::remove_dir_all(&dir).ok();
+}

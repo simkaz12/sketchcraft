@@ -27,7 +27,7 @@ import {
   type StockForm,
 } from "./cutplan";
 import type { Sel } from "./selection";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 
 type View = "parts" | "diagram" | "stock" | "buy" | "cnc";
 const TINTS = ["#ecdec4", "#dee8d2", "#d2e0ec", "#eed6d6"];
@@ -147,12 +147,12 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
       return (
         <div className="cut-cnc">
           <p className="muted" style={{ margin: "2px 0 8px" }}>{t("cut.cnc.note")}</p>
-          <div className="row gap" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
-            <label className="field" style={{ width: 150 }}>
+          <div className="cut-fields">
+            <label className="field">
               <span>{t("cut.cnc.tool")} ({su})</span>
               <input value={tool} inputMode="decimal" onChange={(e) => setTool(e.target.value)} aria-label={t("cut.cnc.tool")} />
             </label>
-            <label className="row gap" style={{ alignItems: "center" }}>
+            <label className="cut-check">
               <input type="checkbox" checked={dogbones} onChange={(e) => setDogbones(e.target.checked)} aria-label={t("cut.cnc.dogbones")} />
               <span>{t("cut.cnc.dogbones")}</span>
             </label>
@@ -265,15 +265,14 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
           </button>
         ))}
       </div>
-      <div style={{ minHeight: 120 }}>{body()}</div>
-      <div className="row gap" style={{ flexWrap: "wrap", marginTop: 10 }}>
-        <button className="btn small" data-action="export-list" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("list")}>{t("cut.exportList")}</button>
-        <button className="btn small" data-action="export-diagrams" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("diagrams")}>{t("cut.exportDiagrams")}</button>
-        <button className="btn small" data-action="export-svg" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("svg")}>{t("cut.exportSvg")}</button>
-        <button className="btn small" data-action="export-cnc" disabled={!plan || plan.summary.parts === 0} onClick={() => (setError(null), setView("cnc"))}>{t("cut.exportCnc")}</button>
-        <button className="btn small" data-action="print-labels" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("labels")}>{t("cut.printLabels")}</button>
-        <button className="btn small ghost" onClick={onClose}>{t("cut.close")}</button>
-      </div>
+      <div className="cut-body" style={{ minHeight: 120 }}>{body()}</div>
+      <SheetFoot>
+        <button className="btn ghost" data-action="export-diagrams" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("diagrams")}>{t("cut.exportDiagrams")}</button>
+        <button className="btn ghost" data-action="export-svg" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("svg")}>{t("cut.exportSvg")}</button>
+        <button className="btn ghost" data-action="export-cnc" disabled={!plan || plan.summary.parts === 0} onClick={() => (setError(null), setView("cnc"))}>{t("cut.exportCnc")}</button>
+        <button className="btn ghost" data-action="print-labels" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("labels")}>{t("cut.printLabels")}</button>
+        <button className="btn primary" data-action="export-list" disabled={!plan || plan.summary.parts === 0} onClick={() => void save("list")}>{t("cut.exportList")}</button>
+      </SheetFoot>
     </Sheet>
   );
 }

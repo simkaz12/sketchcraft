@@ -1,0 +1,790 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+/* ---------- The main screen on a phone and on a tablet (phoneui.tsx) ----------
+   The model is the screen: one bar on top, the tools by the thumb, the panels in one drawer. App.tsx puts these classes on
+   touch screens only, so nothing here reaches a computer. */
+
+$ph-bar: 52px;
+$ph-dock: 66px;
+$ph-side-dock: 68px;
+$ph-gap: 10px;
+$ph-btn: 48px;
+
+.app.phone-ui,
+.app.phone-ui.no-left,
+.app.phone-ui.no-left.no-right,
+.app.phone-ui.panels-right,
+.app.phone-ui.panels-right.no-left.no-right {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--ph-bar, #{$ph-bar}) minmax(0, 1fr) auto auto;
+
+  > .topbar {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  > .stage {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  > .panel.left.ph-drawer {
+    grid-column: 1;
+    grid-row: 3;
+    height: min(46vh, 380px);
+    min-height: 0;
+    margin-top: -16px;
+    border: 0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -4px 18px rgba(16, 15, 26, 0.18);
+    z-index: 7;
+  }
+
+  > .ph-dock-wrap {
+    grid-column: 1;
+    grid-row: 4;
+  }
+}
+
+.app.phone-ui {
+  /* ---- the bar */
+  .topbar {
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 0 4px;
+
+    .brand {
+      gap: 0;
+      flex: none;
+
+      > :not(.menubar-wrap):not(.linklive) {
+        display: none;
+      }
+    }
+
+    // the menu is its three lines
+    .menubar-item > button {
+      @include size($ph-btn);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      padding: 0;
+      font-size: 0;
+    }
+
+    .menu-burger {
+      width: 18px;
+      box-shadow: 0 -5px 0 currentColor, 0 5px 0 currentColor;
+    }
+
+    .top-actions {
+      margin-left: auto;
+      gap: 0;
+
+      .learn-btn,
+      .skin-btn,
+      .btn-label {
+        display: none;
+      }
+
+      .icon-btn {
+        @include size($ph-btn);
+      }
+
+      .btn.primary {
+        width: $ph-btn;
+        height: $tap;
+        margin-left: 4px;
+        padding: 0;
+        justify-content: center;
+      }
+    }
+  }
+
+  /* ---- over the model */
+  .stage {
+    --toolbar-reach: #{$ph-gap};
+  }
+
+  .axis-gizmo {
+    display: none;
+  }
+
+  .measure {
+    left: $ph-gap;
+    right: $ph-gap;
+    bottom: calc(var(--view-bottom, 0px) + var(--ph-lift, 0px) + #{$ph-gap});
+    top: auto;
+    height: 52px;
+    padding: 0 6px 0 14px;
+    border: 0;
+    border-radius: 14px;
+    z-index: 6;
+
+    label {
+      flex: 1;
+      font-size: 14px;
+    }
+
+    input {
+      width: 46%;
+      height: 40px;
+      font-size: 16px; // smaller, and Android zooms the page to it
+    }
+
+    &.idle {
+      display: none;
+    }
+  }
+
+  // the hint sits on the value it asks for: one card
+  .coach {
+    top: auto;
+    left: $ph-gap;
+    right: $ph-gap;
+    bottom: calc(var(--ph-lift, 0px) + #{$ph-gap + 52px});
+    display: block;
+    max-width: none;
+    padding: 9px 14px 2px;
+    border-radius: 14px 14px 0 0;
+    background: var(--panel);
+    box-shadow: 0 -2px 12px rgba(20, 22, 40, 0.14);
+    font-size: 14px;
+    pointer-events: auto;
+
+    &-head {
+      margin-bottom: 0;
+    }
+
+    &-icon,
+    &-keys {
+      display: none;
+    }
+
+    &-hide {
+      @include size($tap);
+      margin: -12px -12px -16px auto;
+    }
+  }
+
+  .stage:has(.coach:not(.subd-coach)) > .measure {
+    border-radius: 0 0 14px 14px;
+  }
+
+  // with nothing in hand there is nothing to explain
+  .stage:has(> .measure.idle) .coach:not(.subd-coach) {
+    display: none;
+  }
+
+  // the time slider takes its own row under the model
+  .stage:has(> .time-slider) {
+    @include flex-col;
+
+    > .viewport {
+      position: relative;
+      inset: auto;
+      flex: 1;
+      min-height: 0;
+    }
+
+    > .time-slider {
+      position: relative;
+      order: 11;
+    }
+  }
+
+  .timeline {
+    button,
+    select {
+      min-height: $tap;
+      min-width: $tap;
+    }
+  }
+
+  // what sits at the foot of a computer's window would cover the tools
+  .group-bar {
+    top: calc(env(safe-area-inset-top, 0px) + #{$ph-bar + $ph-gap});
+    bottom: auto;
+    left: $ph-gap;
+    max-width: calc(100vw - #{$ph-btn + 3 * $ph-gap});
+    transform: none;
+  }
+
+  .proj-panel {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + #{$ph-dock + $ph-gap});
+  }
+
+  .tabs button {
+    min-height: $tap;
+  }
+
+  /* ---- the drawer */
+  .ph-drawer {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    .tabs {
+      flex: none;
+    }
+  }
+
+  .ws-strip {
+    position: static;
+    transform: none;
+    flex: none;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0 10px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+
+    .lbl,
+    .hint {
+      display: none;
+    }
+
+    button {
+      flex: none;
+      height: $tap-row;
+      padding: 0 12px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font-weight: 560;
+    }
+
+    // a strip with nothing to press only says what to pick, and the drawer says that itself
+    &:not(:has(button)) {
+      display: none;
+    }
+  }
+}
+
+// the open drawer's round corners lie over the foot of the model
+.app.phone-ui:not(.ws-layout):has(> .ph-drawer) {
+  --ph-lift: 16px;
+}
+
+// a finger on a menu's rows, whatever the size of the screen (_phone.scss has the rest of a phone's menus)
+@include touch {
+  .menubar-menu .mi {
+    min-height: $tap;
+  }
+}
+
+.ph-handle {
+  flex: none;
+  position: relative;
+  width: 100%;
+  height: 24px;
+  touch-action: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 9px;
+    width: 38px;
+    height: 4px;
+    margin-left: -19px;
+    border-radius: 2px;
+    background: var(--line-strong);
+  }
+
+  // a taller place to grab than the row it takes
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -14px 0 -4px;
+  }
+}
+
+.ph-peek {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--view-bottom, 0px);
+  z-index: 7;
+  padding-bottom: 6px;
+  border-radius: 18px 18px 0 0;
+  background: var(--panel);
+  box-shadow: 0 -4px 18px rgba(16, 15, 26, 0.18);
+
+  &-row {
+    width: 100%;
+    min-height: $ph-btn;
+    padding: 0 16px;
+    text-align: left;
+    font-size: 17px;
+  }
+}
+
+.ph-picked {
+  flex: none;
+  @include row(0);
+  min-height: 52px;
+  padding: 0 6px 0 16px;
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  b,
+  small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  b {
+    font-size: 17px;
+    line-height: 1.25;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  button {
+    @include grid-center-box($ph-btn);
+    border-radius: 12px;
+
+    svg {
+      @include size(24px);
+    }
+  }
+
+  .bad {
+    color: var(--danger);
+  }
+}
+
+/* the round-cornered buttons over the model */
+.ph-view {
+  position: absolute;
+  top: calc(var(--view-top, 0px) + #{$ph-gap});
+  right: $ph-gap;
+  z-index: 6;
+  display: grid;
+  gap: 8px;
+
+  > button {
+    @include grid-center-box($ph-btn);
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: 0 2px 8px rgba(16, 15, 26, 0.2);
+
+    &.on {
+      background: var(--accent);
+      color: $white;
+    }
+  }
+
+  .chip {
+    @include size($ph-btn);
+    margin: 0;
+    border: 3px solid var(--panel);
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(16, 15, 26, 0.2);
+  }
+}
+
+/* the pages cover the model view */
+.app.phone-ui.ws-layout .ph-view {
+  z-index: 21;
+}
+
+.app.phone-ui.ws-layout > .panel.left.ph-drawer {
+  margin-top: 0;
+}
+
+/* the view bar, opened by the cube: a card beside the buttons */
+.app.phone-ui .views,
+.app.tablet-ui .views {
+  position: absolute;
+  top: calc(var(--view-top, 0px) + #{$ph-gap});
+  left: auto;
+  right: $ph-gap + $ph-btn + 8px;
+  bottom: auto;
+  z-index: 8;
+  display: none;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  width: min(288px, calc(100% - 78px));
+  max-width: none;
+  height: auto;
+  max-height: calc(100% - 20px);
+  padding: 8px;
+  overflow: hidden auto;
+  border: 0;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 6px 24px rgba(16, 15, 26, 0.24);
+
+  &.open {
+    display: flex;
+  }
+
+  button {
+    flex: 1 0 auto;
+    min-width: 58px;
+    height: $tap;
+    min-height: 0;
+    border-radius: 10px;
+    font-size: 14px;
+    color: var(--text);
+
+    &.on {
+      @include accent-on;
+    }
+  }
+
+  &.open .view-toggles,
+  .section-ctl {
+    display: contents;
+  }
+
+  .vsep {
+    flex: 0 0 100%;
+    width: auto;
+    height: 1px;
+    margin: 2px 0;
+  }
+
+  &.open .views-more {
+    display: none;
+  }
+}
+
+/* ---- the workspace's name and its list */
+.ph-ws {
+  position: relative;
+  min-width: 0;
+
+  &-btn {
+    @include row(2px);
+    max-width: 100%;
+    height: $ph-btn;
+    padding: 0 6px 0 8px;
+    border-radius: 12px;
+    font-size: 17px;
+    font-weight: 620;
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    svg {
+      flex: none;
+      @include size(20px);
+    }
+  }
+
+  &-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 40;
+    width: min(280px, calc(100vw - 72px));
+    max-height: calc(100vh - 72px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 6px;
+    overflow-y: auto;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: 0 6px 24px rgba(16, 15, 26, 0.28);
+
+    button {
+      display: block;
+      width: 100%;
+      min-height: $ph-btn;
+      padding: 6px 12px;
+      border-radius: 10px;
+      text-align: left;
+      font-size: 16px;
+
+      &.on {
+        @include accent-on;
+      }
+    }
+
+    small {
+      display: block;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.3;
+    }
+  }
+}
+
+/* ---- the strip of tools, and the list of all of them */
+.ph-dock-wrap {
+  position: relative;
+  z-index: 9;
+  min-width: 0;
+}
+
+.ph-dock {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  height: $ph-dock;
+  padding: 4px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.ph-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 2px;
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.2;
+
+  svg,
+  img {
+    @include size(24px);
+    flex: none;
+  }
+
+  span {
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  &.on {
+    background: var(--accent);
+    color: $white;
+  }
+}
+
+.ph-all {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  max-height: min(66vh, 560px);
+  padding: 14px 12px 10px;
+  overflow-y: auto;
+  border-radius: 18px 18px 0 0;
+  background: var(--panel);
+  box-shadow: 0 -4px 18px rgba(16, 15, 26, 0.24);
+
+  h3 {
+    margin: 0 4px 6px;
+    font-size: 14px;
+  }
+
+  section {
+    margin-bottom: 12px;
+  }
+}
+
+.ph-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px;
+
+  .ph-tool {
+    min-height: 64px;
+    padding: 6px 4px;
+    font-size: 12px;
+
+    &:not(.on) {
+      background: var(--bg);
+    }
+  }
+}
+
+.ph-more {
+  width: 100%;
+  min-height: $ph-btn;
+  border-radius: 12px;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* ---- sideways: the tools stand on the right edge, the drawer opens beside them */
+@include phone-landscape {
+  .app.phone-ui,
+  .app.phone-ui.no-left,
+  .app.phone-ui.no-left.no-right,
+  .app.phone-ui.panels-right,
+  .app.phone-ui.panels-right.no-left.no-right {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: var(--ph-bar, #{$ph-bar}) minmax(0, 1fr);
+
+    > .topbar {
+      grid-column: 1 / 3;
+    }
+
+    > .panel.left.ph-drawer {
+      grid-column: 2;
+      grid-row: 2;
+      width: min(300px, 40vw);
+      height: auto;
+      margin: 0;
+      border-left: 1px solid var(--line);
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    > .ph-dock-wrap {
+      grid-column: 3;
+      grid-row: 1 / -1;
+      min-height: 0;
+    }
+  }
+
+  .ph-dock {
+    grid-auto-flow: row;
+    grid-auto-rows: minmax(0, 1fr);
+    grid-auto-columns: auto;
+    width: $ph-side-dock;
+    height: 100%;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  .ph-all {
+    inset: 0 100% 0 auto;
+    width: min(440px, 62vw);
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .ph-peek,
+  .app.phone-ui .coach,
+  .app.phone-ui .measure {
+    left: auto;
+    right: $ph-gap;
+    width: 320px;
+  }
+
+  .ph-peek {
+    right: 0;
+    border-radius: 18px 0 0 0;
+  }
+
+  .app.phone-ui:not(.ws-layout):has(> .ph-drawer) {
+    --ph-lift: 0px;
+  }
+
+  // the Layout page's tools are a column down the left: the zoom bar starts beside them
+  .app.phone-ui .paper-bar {
+    left: 62px;
+    max-width: calc(100% - 72px);
+    transform: none;
+  }
+
+  .ph-ws-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: min(560px, calc(100vw - 72px));
+  }
+
+  // the paint colour goes beside the buttons: under them it would sit on the hint
+  .ph-view .chip {
+    position: absolute;
+    top: 0;
+    right: calc(100% + 8px);
+  }
+
+  .app.phone-ui .group-bar {
+    max-width: calc(100vw - #{$ph-btn + $ph-side-dock + 3 * $ph-gap});
+  }
+
+  .app.phone-ui .proj-panel {
+    right: $ph-side-dock + $ph-gap;
+    bottom: $ph-gap;
+  }
+
+  .app.phone-ui .tool-settings {
+    top: $ph-gap;
+    left: $ph-gap;
+  }
+}
+
+/* ---------- a tablet: the computer's layout under a finger ---------- */
+.app.tablet-ui {
+  .topbar {
+    .menubar-item > button,
+    .top-actions .btn,
+    .top-actions .icon-btn {
+      min-width: $tap;
+      min-height: $tap;
+    }
+
+    .ws-switch {
+      display: flex;
+
+      button {
+        min-height: $tap - 4px;
+        padding: 0 14px;
+      }
+    }
+
+    .learn-btn,
+    .skin-btn {
+      display: none;
+    }
+  }
+
+  .tool:not(.more) {
+    @include size($tap);
+  }
+
+  .tool.more {
+    height: $tap;
+  }
+
+  // the hint's keys are for a keyboard
+  .coach-keys {
+    display: none;
+  }
+
+  .axis-gizmo {
+    top: 126px;
+  }
+
+  .tabs button {
+    min-height: $tap;
+  }
+
+  .ws-strip {
+    button {
+      height: $tap - 4px;
+      font-size: 14px;
+    }
+
+    &:not(:has(button)) {
+      display: none;
+    }
+  }
+}

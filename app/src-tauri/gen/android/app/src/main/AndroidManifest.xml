@@ -5,9 +5,8 @@
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
-    <!-- Tablets for now: the interface is the desktop one. (Stores use this to hide the app from phones;
-         a phone can still install the APK by hand.) -->
-    <supports-screens android:smallScreens="false" android:normalScreens="false" android:largeScreens="true" android:xlargeScreens="true" />
+    <!-- Phones and tablets: a phone has a screen of its own (app/src/phoneui.tsx). Stores hide the app from anything smaller. -->
+    <supports-screens android:smallScreens="false" android:normalScreens="true" android:largeScreens="true" android:xlargeScreens="true" />
 
     <application
         android:allowBackup="false"

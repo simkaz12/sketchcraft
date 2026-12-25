@@ -7,8 +7,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
-  max-height: 52vh;
-  overflow-y: auto;
   padding: 2px;
 }
 

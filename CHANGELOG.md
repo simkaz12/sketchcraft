@@ -14,9 +14,207 @@ What changed in each SketchCraft release, newest first. The format follows
 - **What the model turns around.** **Window › 3D mouse…** has **Rotate around** (under the cursor, the centre of the
   screen, or the selection) and **Show the rotation point**. Both apply when the mouse is connected through 3DxWare.
 
+### Changed
+- **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
+  almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
+  with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
+
 ### Fixed
 - **SpaceMouse Enterprise keys.** When SketchCraft reads the device itself, Fit, Top, Front, Right and ISO now do what
   their labels say, and Lock turns the rotation lock on or off. Before, Menu fitted the view and Fit went to iso.
+- **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
+  not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
+  drawn over it. (Refs #784, Refs #851)
+- **Text from LayOut files keeps every character:** curly quotes, accents, symbols such as ⌀, and languages such as Korean.
+  Line breaks inside the file no longer split a sentence. (Refs #784)
+- **Bringing in a second LayOut file leaves the first alone.** A see-through fill no longer changes the same colour
+  elsewhere in the model, and the new pages come after the ones already there. (Refs #784)
+- **LayOut import says what it left out.** A page made only of SketchUp model views, which aren't read yet, says so and
+  points to the `.skp`, instead of a message that didn't say why. (Refs #784)
+
+## [0.3.27] - 2026-12-24
+
+The hands-on version: your own AI agent works on what you pick, phones get a screen of their own, and components can be
+opened inside components and swapped in place.
+
+### Added
+- **The AI panel: your own agent, in the model.** With Claude Code on your computer, open the **AI** tab, pick something
+  and say what you want ("make it 5.2 m long and dark green"). Only what you picked can change, deleting needs your yes,
+  and each answer shows what changed with an **Undo this** of its own. No SketchCraft account, credits or key (#947).
+- **The desktop app is an MCP server too.** The installed program answers `mcp --doc ...`, and the server has
+  `--only`, `--ask-deletes`, `--may-delete` and `--may-delete-also` to limit what an agent may change.
+- **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
+  lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
+- **A new screen for phones.** The model fills it. Your five main tools are under your thumb, with the rest behind
+  **More tools**. Tap something to move, copy or delete it, or pull the drawer up for its properties. A tablet held upright
+  gets the same screen; on its side it has bigger buttons and the workspace tabs.
+- **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight
+  between two corners and bends through the other points.
+- **Perspective on or off for a Layout view.** A 3D view on a page has a **Perspective** box; off, it is parallel and to scale.
+- **Longest side.** Type one length under Size to set the longest side of what's picked; the other sides grow or shrink
+  in the same proportion.
+- **Open a component inside a component.** Double-click a desk, then a leg in it, and edit the leg: every desk
+  changes. Esc or a click outside steps out one level. While a component is open you can select its parts, and placing
+  from the Library puts the new part inside it.
+- **Replace selected.** Select components, then right-click another one in the Library (one already in the model, a
+  saved part or a built-in) to swap them in place, in one undo step. Each keeps its tag, its material and the name you
+  gave it. A part inside a component keeps its top where it was. A part on its own in the model or in a group keeps its
+  bottom, and doors and windows keep their head height. **Replace selected, keep bottom** keeps any part's own bottom.
+
+### Changed
+- The `close` command steps out one level; `{"cmd":"close","all":true}` goes back to the model. While a component is
+  open, `edit` opens only what is inside it.
+- **Make unique on several parts.** The selected copies of a component now get one new component to share. If you
+  select every copy, that component stays as it is.
+- **Make component from components.** Select components, alone or with faces and groups, to wrap them in a new one.
+
+### Fixed
+- **What a plugin builds stays selected.** On a slow computer or a big model, the part a plugin had just made could lose
+  its selection.
+- **Push/Pull opens the hole in more than one push.** A window or door pushed part way in, then on to the far side, goes
+  right through, as it does in one push. Before, the bottom of the pocket slid out of the back of the solid.
+- **Cut surfaces are filled inside their outlines only.** On a cut through parts that cross or touch themselves (a beam
+  through a post, a frame from a SketchUp file) the dark fill ran across the room, in the view and in renders (#942).
+- **No more black walls in parallel views.** The outline on the back of a thin board, such as drywall, was drawn in front of it.
+- **Back on Android closes one thing at a time:** a menu, a window, the drawer, the tool in hand, then the open group. Before, it
+  shut the app. With nothing open the app goes to the background and your model stays as it was.
+- **Zoom to fit shows the whole model in an upright window.** On a phone the sides were cut off.
+- **Renders show the section cut.** Photoreal pictures, videos and Blender renders are cut where the view is, with the cut
+  surfaces of groups and components filled (a Blender video leaves them open).
+  So is a perspective view on a Layout page.
+- **Parallel views stay parallel.** Scenes from a SketchUp file keep a parallel camera, a parallel scene is placed on a
+  Layout page to scale, and a parallel view renders without perspective.
+- **A curve that closes a shape makes a face,** as lines do, whichever is drawn first. Before, a shape with more than about
+  14 edges got none.
+- **Editing a welded outline keeps its straight sides.** Lines welded to a curve stay lines when you move the curve's points.
+- The copy of a component you double-click is the one you edit, not the first one placed.
+- Exploding a component no longer loses the components placed inside it.
+- Explode, Vertex Paint and listing components work while a component is open.
+- **A typed part size is the size you get.** Typing a number into a placement's `lenx`, `leny` or `lenz` now gives that
+  real length along its own axis, even when the placement was scaled before (a swapped table leg, say): the scale on
+  that axis goes back to 1. Saved models draw as they did.
+- **Resizing a turned part no longer skews it.** For a single component, Size shows and changes its dimensions along
+  its own axes. `scale` takes `local: true` for the same from plugins and agents.
+- **Resizing a part keeps it attached.** Inside a component or group, Size and Longest side hold still the face that
+  touches the rest, so a leg stays under its tabletop and a handle stays on its front. Where both faces of an axis
+  touch, the face against the neighbour with the larger face of its box holds (a leg between a foot pad and a tabletop
+  stays under the top). Where nothing touches, or both neighbours' largest faces are equal, the part keeps its middle,
+  and its bottom upright. A part that sits in no component or group resizes from its low corner as before. `scale` takes
+  `keep_contact: true` for the same from plugins and agents.
+- **Lengths typed with a comma or a unit are read.** Position, Size and the `lenx`, `leny` and `lenz` attributes take
+  `0,6`, `650,5`, `450mm`, `60cm` and `0.6m`; a bare number in those attributes is still metres. Text that can't be
+  read now shows a message and changes nothing, and `set_attrs` refuses such a length from plugins and agents too.
+  Escape in these fields no longer applies what you had typed. A comma followed by exactly three digits (`1,500`) is
+  refused, because it could mean a thousand.
+- **Size and Position land where you typed, whatever changed meanwhile.** The engine works them out from the model as
+  it is when they run, also after a plugin, a script or another program changed the part. Size on the flat side of
+  something flat now says why it can't. In an opened component that is turned, they follow the axes on screen. `scale`
+  takes `to: {axis: 0, 1, 2 or "longest", size}` instead of a factor, and `move` takes `to: {axis, value}` instead of
+  `by`.
+
+## [0.3.26] - 2026-12-23
+
+The picture first version: windows show your model while you change it, there is a new welcome screen, and nine new plugins
+build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
+
+### Added
+- **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
+  On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
+  Thanks to Fenrir.
+- **Nine new plugins to download**, from **Plugins** in the app or trysketchcraft.com/plugins. They are free and work offline.
+  - **Deck builder.** A deck from a size or a face, with its framing, posts, stairs and railing. Every part is named, so
+    Quantities and Cut list count them. The framing is a drawing aid: check your local building code.
+  - **Fences and gates.** Picket, privacy, slat, post and rail, wrought iron or mesh along a path, following sloping ground,
+    with single or double gates.
+  - **Furniture.** Tables, desks, benches, beds and chairs in Shaker, mid-century or modern styles, with soft edges, drawers
+    and wood grain.
+  - **Trees and plants.** Broadleaf trees, conifers, palms, birches, willows, shrubs, hedges, grasses and potted plants grown
+    from a seed, from low poly to detailed. Each is a component, so Scatter can spread it.
+  - **Tile and paving patterns.** Ten patterns, from herringbone to crazy paving, cut to the outline of any face, with a count
+    of whole and cut tiles and the waste.
+  - **Panels and lattices.** Honeycomb, Voronoi, louvre, slat, perforated, diamond and star panels, each one closed solid
+    ready for 3D printing.
+  - **Gears.** Spur, helical, herringbone, ring, rack and bevel gears with true involute teeth, and pairs that mesh.
+  - **Bolts, nuts and washers.** Metric M3 to M24 and inch 1/4 to 3/4 with real threads, a bolt set, and hole sizes. For parts
+    that matter, check the maker's data.
+  - **Finger-joint boxes.** Laser and CNC boxes with exact joints, lids and dividers, in one wood or two, put together or laid
+    flat for the Cut plan.
+
+### Changed
+- **Windows with your model in them.** Simplify, Print check, Bend / Taper / Twist and Render now show your model beside
+  the settings, and Simplify and Bend / Taper / Twist change it as you try things. Every window has one ✕ in its corner
+  and its actions along the bottom, the main one last. On a phone, windows come up from the bottom.
+- **A new welcome screen.** Pictures of the starter models, rendered in SketchCraft, with the one you point at shown
+  large. Each look is one card, in feet or metres depending on your language and region; Units changes it.
+- **Learn shows each lesson.** Lessons have their demo playing on the card.
+- **Settings has a list of its sections** on the left.
+
+### Fixed
+- Leaving Play or the Animate workspace while the animation runs always puts the model back as it was drawn; now and then it stayed posed.
+- **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
+  2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,
+  and sit where they were placed on each face. Thanks to Fenrir.
+- **A preview never costs you a real step.** While Simplify or Bend / Taper / Twist shows its preview, shortcuts wait until
+  the window is closed, and Cancel takes back the preview and nothing else. If something else changed the model meanwhile,
+  the window says the preview stays in the model, stops previewing, and Undo takes the newest changes back.
+- In Build with friends, those windows no longer preview: each try used to change everybody's model, and a guest couldn't
+  take it back. Apply works as usual.
+- Simplify with nothing to cut (a box, say) no longer takes back your last edit when you close it.
+- With a dialog open, Space presses the button it is on. The drawing area used to take it. (In the panels beside the
+  drawing Space is still the Select tool.)
+- Cancel, Escape and the corner ✕ close Simplify at once, even while a preview is still being made, and the model is put back
+  as soon as it ends. Only the newest preview is made when you change the settings quickly.
+- The picture beside the settings is taken once after a burst of changes instead of after each one, and is left out on a very
+  big model (over 250,000 triangles), where it made the window freeze.
+- Starting a new model or a template from the welcome screen asks first when the open model has anything in it (not only
+  faces), as the finished examples do, in your language, and it is one Undo.
+- What you draw on the scratchpad right after joining a friend's room no longer disappears when the host's sheet arrives.
+- One odd picture size in a SketchUp file no longer stops the whole file from opening: that face just comes in without its picture, and the import report says so.
+- A SketchUp file that can't be opened from Finder, Open With or File > Open no longer leaves an empty window: the model you had comes back, and the message says why. If something else changed the model meanwhile, nothing of it is lost: Undo goes back to the model you had.
+- Opening or importing something that isn't an ordinary file (a folder, a device) now says so right away instead of freezing.
+
+## [0.3.25] - 2026-12-22
+
+The section cuts version: SketchUp files bring their section cuts with them, renders show what they are doing, and big
+models stop slowing themselves down.
+
+### Added
+- **See that a render is working.** The Render window shows a sign and a timer as soon as you start, before the first
+  picture is ready, which on a big model can take a while. As it sharpens, it says whether the graphics card (GPU) or
+  the processor (CPU) did the last pass. **Preview** can now also render at 512 px, for a quicker look. Thanks to
+  rsiqueira. (#914)
+
+### Changed
+- **Stop answers right away.** Stopping a render gives you the Render window back at once, even if the pass under way
+  has to finish in the background. The window also keeps its buttons in view on small screens, and says Blender is
+  optional instead of showing an error when it isn't installed. Thanks to rsiqueira. (#914)
+- **Find things in the Library by any word.** Type the words in any order, with or without accents: "azuoline kede" finds
+  "kėdė ąžuolinė". Thanks to simkaz12. (#913)
+
+### Fixed
+- **Big models no longer slow down on their own.** The check for a read-only file measured the whole model every second
+  and a half, and on a very big one that work piled up in front of renders and edits. Thanks to rsiqueira. (#915)
+- **The Library keeps up with your folder.** Files you add or change outside SketchCraft show up when you come back to
+  the window, with a fresh picture. Thanks to simkaz12. (#913)
+- **The app stays up on a slow start.** If something was selected before the model had finished loading, for example by
+  a plugin, an error page could take the place of the whole app. (#917)
+- **SketchUp section planes inside groups and components come across.** They used to be left out on import. Each now
+  comes in where SketchUp shows it, named after the part it was in. They come in switched off, because in SketchUp they
+  cut only that part and here a section plane cuts the whole model. One that matches a plane the model already has is
+  not added twice. (Refs #831)
+- **SketchUp scenes bring their section cut.** In a SketchUp 2021 or newer file, a scene saved cut by a section plane now
+  turns that plane on here too, and a scene saved uncut turns it off. Section planes also keep their SketchUp names.
+  (Refs #830)
+
+### Security
+- **SketchUp files made to cause trouble are stopped early.** A small file could hold an import for many seconds or take
+  gigabytes of memory, through thousands of section planes or names millions of characters long. Both are limited now.
+  One import brings in up to 200 of the model's own section planes and 200 from inside groups and components, and the
+  import report says how many were left out.
+- **Names from a SketchUp file can't hide anything.** Section and scene names lose invisible characters that could hide or
+  reorder text. A section plane that is damaged or impossibly far away is left out, instead of the whole file being
+  refused.
+- **Library pictures can't be mixed up.** Two files with similar names no longer share a preview picture.
 
 ## [0.3.24] - 2026-12-21
 
@@ -2439,7 +2637,10 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...HEAD
+[0.3.27]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...v0.3.27
+[0.3.26]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...v0.3.26
+[0.3.25]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.21...v0.3.22

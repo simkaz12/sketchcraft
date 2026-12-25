@@ -17,7 +17,7 @@ export { allowed, announceChange, batcher, MAX_COMMANDS, MAX_FETCHES, RUBY_REPLA
 export type { RunHandle, ToolPoint, ToolSession } from "./pluginhost";
 export type { PluginField, PluginForm, PluginResult };
 import { formatLength, parseLength } from "./units";
-import { Sheet, SheetClose, SheetHead, useEscapeToClose } from "./sheet";
+import { Sheet, SheetClose, SheetFoot, SheetHead, useEscapeToClose } from "./sheet";
 import { RegionPicker, tilesLoadByThemselves, type Region } from "./regionpicker";
 import { installEntry, loadLibrary, type LibEntry, type Library } from "./pluginlibrary";
 import { autoEnabled, checkEnabled, checkNow, setAutoEnabled, setCheckEnabled, tooNewIn, updatesIn } from "./pluginupdates";
@@ -98,15 +98,15 @@ export async function loadPlugins(): Promise<PluginList> {
 // and cut down before React sees it (a wrong shape can't blank the app).
 
 /**
- * Always shown above anything a plugin puts on screen, in the app's own words
+ * Shown above anything a downloaded plugin puts on screen (SketchCraft's own say "Built-in plugin" in their heading), in the app's own words
  * (the plugin can't change it), so a window can't pass for SketchCraft's.
  */
 export function PluginBanner({ plugin, form }: { plugin: Plugin; form?: boolean }) {
   const { t } = useLocale();
   return (
     <p className="plugin-banner small" role="note">
-      {plugin.builtin ? t("plugins.banner.builtin") : t(`plugins.banner.${form ? "form" : "window"}${plugin.ruby ? "Ruby" : ""}`).replace("{name}", () => String(cleanLabel(plugin.name, 60)))}
-      {form && !plugin.builtin ? ` ${t("plugins.banner.password")}` : ""}
+      {t(`plugins.banner.${form ? "form" : "window"}${plugin.ruby ? "Ruby" : ""}`).replace("{name}", () => String(cleanLabel(plugin.name, 60)))}
+      {form ? ` ${t("plugins.banner.password")}` : ""}
     </p>
   );
 }
@@ -152,13 +152,14 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
     if (r.ok) onToast(tr("plugins.saved").replace("{name}", () => String(path.split("/").pop() ?? "")));
     else onToast(cleanLabel(r.error, 300) || tr("plugins.cantSave"), true);
   };
+  const cutPlan = plugin.builtin && plugin.id === "cutlist" && !!onCutPlan;
   return (
     <Sheet onClose={onClose} label={result.title ?? plugin.name} className="plugin-result">
       <div className="sheet-head">
         <b>{result.title ?? plugin.name}</b>
         <span className="muted">{plugin.builtin ? tr("plugins.builtinLabel") : `${tr("plugins.pluginLabel").replace("{name}", () => String(plugin.name))}${plugin.version ? ` ${plugin.version}` : ""}`}</span>
       </div>
-      <PluginBanner plugin={plugin} />
+      {!plugin.builtin && <PluginBanner plugin={plugin} />}
       {result.text && <p className="plugin-text">{result.text}</p>}
       {t && (
         <div className="plugin-table">
@@ -182,11 +183,11 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
           </table>
         </div>
       )}
-      <div className="row gap">
+      {(t || cutPlan) && <SheetFoot>
         {t && (
           <>
             <button
-              className="btn small"
+              className={`btn ${cutPlan ? "ghost" : "primary"}`}
               onClick={() =>
                 navigator.clipboard.writeText(tableTsv(t)).then(
                   () => setCopied(true),
@@ -196,20 +197,17 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
             >
               {copied ? tr("plugins.copied") : tr("plugins.copyTable")}
             </button>
-            <button className="btn small ghost" onClick={save}>
+            <button className="btn ghost" onClick={save}>
               {tr("plugins.saveCsv")}
             </button>
           </>
         )}
-        {plugin.builtin && plugin.id === "cutlist" && onCutPlan && (
-          <button className="btn small primary" data-action="cut-plan" onClick={onCutPlan}>
+        {cutPlan && (
+          <button className="btn primary" data-action="cut-plan" onClick={onCutPlan}>
             {tr("menu.cutPlan")}
           </button>
         )}
-        <button className="btn small ghost" onClick={onClose}>
-          {tr("cut.close")}
-        </button>
-      </div>
+      </SheetFoot>}
     </Sheet>
   );
 }
@@ -461,31 +459,30 @@ export function PluginsDialog({
       </div>
       )}
       <input ref={file} type="file" accept=".zip,.rbz,.rb,application/zip" hidden onChange={(e) => (install(e.target.files?.[0]), (e.target.value = ""))} />
-      <div className="lib-foot">
+      <SheetFoot>
         {tab === "browse" ? (
           <span className="lib-note">
             <Icons.shield />
             {t("lib.sandbox")}
           </span>
         ) : (
-          <button className="btn small" data-testid="get-plugins" onClick={() => setTab("browse")}>
+          <button className="btn ghost" data-testid="get-plugins" onClick={() => setTab("browse")}>
             {t("menu.getPlugins")}
           </button>
         )}
-        <button className="btn small" onClick={() => file.current?.click()} disabled={busy}>
+        <button className="btn ghost" onClick={() => file.current?.click()} disabled={busy}>
           {busy ? t("plugins.installing") : t("plugins.installFile")}
         </button>
         {list.dir && (
-          <button className="btn small ghost" onClick={() => exec({ cmd: "reveal", path: list.dir })}>
+          <button className="btn ghost" onClick={() => exec({ cmd: "reveal", path: list.dir })}>
             {t("plugins.openFolder")}
           </button>
         )}
-        <span className="muted small">{t("plugins.fileKinds")}</span>
-        <span className="grow" />
-        <button className="btn small" onClick={onClose}>
+        <span className="foot-note muted small">{t("plugins.fileKinds")}</span>
+        <button className="btn primary" onClick={onClose}>
           {t("pos.done")}
         </button>
-      </div>
+      </SheetFoot>
       {asking && <LibraryConfirm e={asking.e} onAnswer={answer} />}
     </Sheet>
   );
@@ -651,21 +648,21 @@ export function PluginFormDialog({ form, plugin, units, done, stop }: { form: Pl
           )}
         </div>
         {bad && <p className="small warn">{bad}</p>}
-        <div className="row gap" style={{ marginTop: 14 }}>
+        <SheetFoot>
           {/* a plugin that keeps asking can be ended from here, not only answered */}
           {stop && !plugin.builtin && (
-            <button type="button" className="btn small ghost" data-action="stop-plugin" onClick={() => (stop(), done(null))}>
+            <button type="button" className="btn ghost" data-action="stop-plugin" onClick={() => (stop(), done(null))}>
               {t("plugins.stopThis")}
             </button>
           )}
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn small ghost" onClick={() => done(null)}>
+          <button type="button" className="btn ghost" onClick={() => done(null)}>
             {t("dialog.cancel")}
           </button>
-          <button type="submit" className="btn small primary">
+          <button type="submit" className="btn primary">
             {form.ok ?? t("dialog.ok")}
           </button>
-        </div>
+        </SheetFoot>
       </form>
     </div>
   );

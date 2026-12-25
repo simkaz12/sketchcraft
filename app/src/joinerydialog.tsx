@@ -5,7 +5,7 @@ import { useState } from "react";
 import { jointCommand, jointSummary, JOINT_FIELDS, type JointForm, type JointKind } from "./joinery";
 import { useLocale } from "./locale";
 import type { Run } from "./panelkit";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 
 export function JoineryDialog({ kind, boards, names, units, run, onClose, onSay }: { kind: JointKind; boards: [number, number]; names: [string, string]; units: "mm" | "in"; run: Run; onClose: () => void; onSay: (text: string, bad?: boolean) => void }) {
   const { t } = useLocale();
@@ -57,10 +57,9 @@ export function JoineryDialog({ kind, boards, names, units, run, onClose, onSay 
       </div>
       <p className="muted" style={{ margin: "8px 0 4px" }}>{t("joint.blank")}</p>
       {error && <p role="alert" style={{ color: "var(--bad, #e5383b)" }}>{error}</p>}
-      <div className="row gap" style={{ marginTop: 10 }}>
-        <button className="btn small primary" data-action="joint-apply" onClick={() => void apply()}>{t(`joint.apply.${kind}`)}</button>
-        <button className="btn small ghost" onClick={onClose}>{t("cut.close")}</button>
-      </div>
+      <SheetFoot>
+        <button className="btn primary" data-action="joint-apply" onClick={() => void apply()}>{t(`joint.apply.${kind}`)}</button>
+      </SheetFoot>
     </Sheet>
   );
 }

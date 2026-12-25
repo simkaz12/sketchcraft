@@ -1,0 +1,20 @@
+{
+  "name": "Fences and gates",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "A fence along the edges you pick, or a length you type: picket, privacy, horizontal slat, post and rail, wrought iron or mesh. Posts stand at every corner and at equal spacing, and the fence follows sloping ground, raked or stepped. Add a single or double gate at the middle or a distance along, with heavier posts, a framed and braced leaf, strap hinges and a latch. Every part is named (Fence post 4x4, Picket 1x4, Gate hinge strap) so Quantities and Cut list count them. One group, one Undo. A fence is a drawing aid: check height limits and permits where you live.",
+  "commands": [
+    {
+      "id": "fence-build",
+      "label": "Fence: build…",
+      "hint": "A fence along the edges you picked, or a length you type, with an optional gate",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 20V8l1.5-2L7 8v12M10 20V8l1.5-2L13 8v12M16 20V8l1.5-2L19 8v12\"/><path d=\"M3 11h18M3 16h18\"/></svg>"
+    },
+    {
+      "id": "fence-sample",
+      "label": "Fence: sample",
+      "hint": "Four fences side by side: picket with a gate, privacy up a slope, wrought iron with a double gate, and stepped slats"
+    }
+  ]
+}

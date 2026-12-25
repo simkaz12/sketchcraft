@@ -296,7 +296,7 @@ fs.rmSync(gif, { force: true });
 const keysB4 = JSON.stringify((await scene()).anim);
 await p.getByTestId('anim-export').click();
 await p.locator('.ask input').fill(gif);
-await p.locator('.ask .btn').first().click();
+await p.locator('.ask .btn.primary').click();
 check(await until(() => fs.existsSync(gif) && fs.statSync(gif).size > 100, 30000), 'Export writes a GIF');
 check(fs.existsSync(gif) && fs.readFileSync(gif).subarray(0, 3).toString() === 'GIF', 'and it is a GIF file');
 check(JSON.stringify((await scene()).anim) === keysB4, 'the keys are as they were');

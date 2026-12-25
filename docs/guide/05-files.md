@@ -129,7 +129,8 @@ A SketchUp LayOut `.layout` file opens as a new, unsaved SketchCraft model and t
 page is a sheet showing the page at its own size, with its text and dimensions as editable items on the paper. The page's
 linework is an editable group, LayOut layers are tags, and text and dimensions remain editable annotations. Linear
 dimensions keep the measurement shown on the LayOut sheet (including its drawing scale). Pictures become textured faces.
-Unsupported LayOut entities are counted in the import message instead of being silently dropped.
+**SketchUp model views are not read yet**: a page that shows your model through a LayOut viewport comes in without that
+picture, so open the `.skp` itself for the model. What was left out is counted in the import message.
 
 ### The DWG and IFC helpers
 

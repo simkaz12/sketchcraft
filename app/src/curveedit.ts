@@ -4,7 +4,7 @@
 
 import * as THREE from "three";
 import type { Reply } from "./engine";
-import { segmentCount, splinePoints } from "./viewmath";
+import { corneredPoints, segmentCount } from "./viewmath";
 
 type P3 = [number, number, number];
 export interface CurveUi {
@@ -13,6 +13,8 @@ export interface CurveUi {
   closed: boolean;
   segments: number;
   lock: number | null;
+  /** is the selected point a sharp corner? null: none is selected, or it is an open curve's end, which has no two sides */
+  corner: boolean | null;
 }
 
 export interface CurveOpts {
@@ -35,10 +37,14 @@ export interface CurveNow {
   points: P3[];
   closed: boolean;
   segments: number;
+  /** which points are sharp corners */
+  corners: boolean[];
 }
 
 const ACCENT = 0x6f4df0;
 const SELECT = 0xf2c230;
+/** a sharp corner's dot */
+const CORNER = 0x1c1a27;
 const AXIS = [0xe5484d, 0x30a46c, 0x3e63dd];
 /** How near (pixels) the pointer has to be to a point, and to the line. */
 const POINT_PX = 11;
@@ -64,6 +70,8 @@ export class CurveEditor {
   o: CurveOpts;
   now: CurveNow;
   pts: P3[];
+  /** which of `pts` are sharp corners */
+  corners: boolean[];
   sel: number | null = null;
   lock: number | null = null;
   private hover: { point?: number; line?: { span: number; at: P3 } } | null = null;
@@ -76,6 +84,7 @@ export class CurveEditor {
     this.o = o;
     this.now = now;
     this.pts = now.points;
+    this.corners = now.corners;
     this.draw();
     this.ui();
   }
@@ -93,7 +102,11 @@ export class CurveEditor {
     this.o.root.clear();
   }
   private ui() {
-    this.o.onUi({ points: this.pts.length, selected: this.sel, closed: this.now.closed, segments: this.now.segments, lock: this.lock });
+    this.o.onUi({ points: this.pts.length, selected: this.sel, closed: this.now.closed, segments: this.now.segments, lock: this.lock, corner: this.sel !== null && this.canTurn(this.sel) ? this.corners[this.sel] : null });
+  }
+  /** Can this point be a corner? An open curve's ends can't. */
+  private canTurn(i: number) {
+    return this.now.closed || (i > 0 && i < this.pts.length - 1);
   }
   get least() {
     return this.now.closed ? 3 : 2;
@@ -118,6 +131,7 @@ export class CurveEditor {
   private show(now: CurveNow) {
     this.now = now;
     this.pts = now.points;
+    this.corners = now.corners;
     if (this.sel !== null && this.sel >= this.pts.length) this.sel = null;
     this.hover = null;
     this.draw();
@@ -125,17 +139,18 @@ export class CurveEditor {
   }
 
   // ---- drawing ----
-  private line(): P3[] {
-    return splinePoints(this.pts, this.now.closed, this.now.segments) as P3[];
+  private shape() {
+    return corneredPoints(this.pts, this.corners, this.now.closed, this.now.segments) as { line: P3[]; spans: number[] };
   }
   draw() {
     this.clear();
     const add = (o: THREE.Object3D, order: number) => ((o.renderOrder = order), this.o.root.add(o));
     const geometry = (p: P3[]) => new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(p.flat(), 3));
     const dots = (p: P3[], color: number, size: number, order: number) => p.length && add(new THREE.Points(geometry(p), new THREE.PointsMaterial({ color, size, sizeAttenuation: false, depthTest: false, transparent: true })), order);
-    add(new THREE.Line(geometry(this.line()), new THREE.LineBasicMaterial({ color: ACCENT, depthTest: false, transparent: true })), 15);
+    add(new THREE.Line(geometry(this.shape().line), new THREE.LineBasicMaterial({ color: ACCENT, depthTest: false, transparent: true })), 15);
     dots(this.pts, 0xffffff, 12, 19);
-    dots(this.pts, ACCENT, 8, 20);
+    dots(this.pts.filter((_, i) => !this.corners[i]), ACCENT, 8, 20);
+    dots(this.pts.filter((_, i) => this.corners[i]), CORNER, 8, 20);
     if (this.sel !== null && this.pts[this.sel]) {
       dots([this.pts[this.sel]], SELECT, 12, 21);
       if (this.lock !== null && this.drag) {
@@ -169,7 +184,7 @@ export class CurveEditor {
     if (point !== undefined) return { point };
     let near = LINE_PX;
     let hit: { span: number; at: P3 } | null = null;
-    const line = this.line();
+    const { line, spans } = this.shape();
     const seen = line.map((p) => this.screen(p));
     for (let i = 0; i + 1 < line.length; i++) {
       const [a, b] = [seen[i], seen[i + 1]];
@@ -177,7 +192,7 @@ export class CurveEditor {
       const [dx, dy] = [b.x - a.x, b.y - a.y];
       const t = Math.max(0, Math.min(1, ((e.clientX - a.x) * dx + (e.clientY - a.y) * dy) / (dx * dx + dy * dy || 1e-9)));
       const d = Math.hypot(a.x + dx * t - e.clientX, a.y + dy * t - e.clientY);
-      if (d < near) (near = d), (hit = { span: Math.floor(i / this.now.segments), at: [0, 1, 2].map((k) => line[i][k] + (line[i + 1][k] - line[i][k]) * t) as P3 });
+      if (d < near) (near = d), (hit = { span: spans[i], at: [0, 1, 2].map((k) => line[i][k] + (line[i + 1][k] - line[i][k]) * t) as P3 });
     }
     return hit && { line: hit };
   }
@@ -192,6 +207,7 @@ export class CurveEditor {
       // a press on the line puts a point there, and it can be dragged on
       i = h.line.span + 1;
       this.pts = [...this.pts.slice(0, i), h.line.at, ...this.pts.slice(i)];
+      this.corners = [...this.corners.slice(0, i), false, ...this.corners.slice(i)];
     }
     this.sel = i ?? null;
     if (i !== undefined) {
@@ -251,6 +267,7 @@ export class CurveEditor {
     if (!this.drag) return false;
     this.drag = null;
     this.pts = this.now.points;
+    this.corners = this.now.corners;
     this.sel = null;
     this.draw();
     this.ui();
@@ -263,13 +280,14 @@ export class CurveEditor {
     if (edge === undefined) return this.o.onGone();
     this.sending = true;
     this.draw();
-    const r = await this.o.run({ cmd: "curve_edit", edge, points: this.pts, segments });
+    const r = await this.o.run({ cmd: "curve_edit", edge, points: this.pts, corners: this.corners, segments });
     this.sending = false;
     if (this.gone) return;
-    if (r.ok) this.now = { ...this.now, points: this.pts, segments };
+    if (r.ok) this.now = { ...this.now, points: this.pts, corners: this.corners, segments };
     // (refused: the app has said why)
     else {
       this.pts = this.now.points;
+      this.corners = this.now.corners;
       this.sel = null;
     }
     this.draw();
@@ -280,6 +298,14 @@ export class CurveEditor {
     const i = this.sel;
     this.sel = null;
     this.pts = this.pts.filter((_, k) => k !== i);
+    this.corners = this.corners.filter((_, k) => k !== i);
+    await this.send();
+  }
+  /** Make the selected point a sharp corner, or smooth again. */
+  async turnCorner() {
+    const i = this.sel;
+    if (i === null || this.sending || this.drag || !this.canTurn(i)) return;
+    this.corners = this.corners.map((c, k) => (k === i ? !c : c));
     await this.send();
   }
   async setSegments(text: string) {

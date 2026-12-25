@@ -78,7 +78,7 @@ impl Engine {
                 mat.texture = Some(tex);
                 json!({"material": name})
             }
-            Command::Purge => json!({"removed": crate::library::purge(m)}),
+            Command::Purge => json!({"removed": crate::library::purge(&mut self.model)}),
             Command::DeleteMaterial { name, replace_with } => {
                 let faces = m.remove_material(&name, replace_with.as_deref())?;
                 json!({"material": name, "faces": faces})

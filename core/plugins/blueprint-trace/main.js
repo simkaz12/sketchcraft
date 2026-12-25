@@ -439,7 +439,7 @@ async function measure(ctx, dpx) {
   if (tr.hollow) lines.push("The walls are drawn as double lines.");
   if (r0.shrunk) lines.push("The picture was bigger than 2400 pixels, so it was shrunk to trace.");
   if (r0.deskew_deg) lines.push("The picture was tilted " + Math.abs(r0.deskew_deg).toFixed(1) + "°; it was straightened.");
-  lines.push("The preview is drawn over the picture. Plain image analysis: walls are reliable; doors, windows and especially stairs are the weak part on blurry scans, so look before you build.");
+  lines.push("The preview is drawn over the picture. Plain image analysis: walls are reliable; on a blurry scan a door, a window or a staircase can be missed or misread, so look before you build.");
   const fields = [
     { id: "height", label: "Wall height", type: "length", value: 2.7, min: 1.5, max: 20 },
     { id: "thick", label: "Wall thickness", type: "length", value: plan.thickness, min: 0.05, max: 1, hint: "Measured from the picture" },

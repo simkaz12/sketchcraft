@@ -144,6 +144,149 @@ pub fn triangulate(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec
     split_t_junctions(tris, &all, u, v)
 }
 
+/// `fill` works out the rings of at most this many edges itself (each pair of them is looked at).
+const MAX_FILL_EDGES: usize = 800;
+/// An outline of more edges than this is looked at for crossings before it is given to the triangulator.
+const LONG_FILL: usize = 150;
+/// ... and at most this many times that they start, end and cross: a scribble that crosses itself more is left to the triangulator.
+const MAX_FILL_HEIGHTS: usize = 20_000;
+
+/// How much work the tangled outlines of one cut may take together; the ones after that are left to the triangulator.
+pub struct FillBudget {
+    heights: usize,
+    /// edges looked at, height by height
+    looks: usize,
+}
+
+impl Default for FillBudget {
+    fn default() -> Self {
+        FillBudget { heights: 100_000, looks: 40_000_000 }
+    }
+}
+
+/// The triangles of a cut surface: what lies inside an odd number of the rings. A cut's outline can touch or cross itself
+/// (a door skin running into its frame, a stud wrapped in its board), which the triangulator doesn't take: it answers with
+/// triangles across the room (#942). When its triangles don't add up to the area the rings enclose, the surface is cut
+/// into level strips instead.
+pub fn fill(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3, left: &mut FillBudget) -> Vec<[DVec3; 3]> {
+    let edges = outer.len() + holes.iter().map(Vec::len).sum::<usize>();
+    if edges > LONG_FILL {
+        // the triangulator takes its time over a long outline that crosses itself, and gets it wrong
+        if left.looks == 0 {
+            return vec![];
+        }
+        if edges <= MAX_FILL_EDGES && crosses_itself(outer, holes, n) {
+            return fill_strips(outer, holes, n, left).unwrap_or_default();
+        }
+    }
+    let tris = triangulate(outer, holes, n);
+    let drawn: f64 = tris.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).length() / 2.0).sum();
+    let ringed = area(outer) - holes.iter().map(|h| area(h)).sum::<f64>();
+    if (drawn - ringed).abs() <= 1e-3 * ringed.abs() + 1e-9 {
+        return tris;
+    }
+    left.looks = left.looks.saturating_sub(20 * edges * edges);
+    if edges > MAX_FILL_EDGES {
+        return tris;
+    }
+    fill_strips(outer, holes, n, left).unwrap_or(tris)
+}
+
+/// Does an edge of the rings cross another one (touching at a corner is not crossing)?
+fn crosses_itself(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> bool {
+    let (u, v) = basis(n);
+    let mut edges: Vec<[DVec2; 2]> = Vec::new();
+    for ring in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+        let flat: Vec<DVec2> = ring.iter().map(|p| DVec2::new((*p - outer[0]).dot(u), (*p - outer[0]).dot(v))).collect();
+        edges.extend((0..flat.len()).map(|i| [flat[i], flat[(i + 1) % flat.len()]]));
+    }
+    let side = |a: DVec2, b: DVec2, p: DVec2| (b - a).perp_dot(p - a);
+    edges.iter().enumerate().any(|(i, &[a, b])| {
+        crate::deadline::poll();
+        edges[i + 1..].iter().any(|&[c, d]| side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0)
+    })
+}
+
+/// The even-odd surface of the rings as strips between the heights where an edge starts, ends or meets another.
+fn fill_strips(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3, left: &mut FillBudget) -> Option<Vec<[DVec3; 3]>> {
+    let n = n.try_normalize()?;
+    let (u, v) = basis(n);
+    let o = *outer.first()?;
+    let mut edges: Vec<(DVec2, DVec2)> = Vec::new();
+    let mut heights: Vec<f64> = Vec::new();
+    for ring in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+        for i in 0..ring.len() {
+            let [a, b] = [ring[i], ring[(i + 1) % ring.len()]].map(|p| DVec2::new((p - o).dot(u), (p - o).dot(v)));
+            if !a.is_finite() || !b.is_finite() {
+                return None;
+            }
+            heights.push(a.y);
+            if a.y != b.y {
+                edges.push(if a.y < b.y { (a, b) } else { (b, a) });
+            }
+        }
+    }
+    for (i, (a, b)) in edges.iter().enumerate() {
+        crate::deadline::poll();
+        if heights.len() > MAX_FILL_HEIGHTS.min(left.heights) {
+            return None;
+        }
+        for (c, d) in &edges[i + 1..] {
+            let (r, s) = (*b - *a, *d - *c);
+            let den = r.perp_dot(s);
+            if den == 0.0 || a.y.max(c.y) >= b.y.min(d.y) {
+                continue;
+            }
+            let (t, w) = ((*c - *a).perp_dot(s) / den, (*c - *a).perp_dot(r) / den);
+            if t > 0.0 && t < 1.0 && w > 0.0 && w < 1.0 {
+                heights.push(a.y + r.y * t);
+            }
+        }
+    }
+    let pairs = edges.len() * edges.len() / 2;
+    heights.sort_by(f64::total_cmp);
+    heights.dedup_by(|b, a| *b - *a < 1e-7);
+    let looks = pairs + heights.len() * edges.len();
+    if looks > left.looks || heights.len() > left.heights {
+        // (finding that out was work too)
+        left.looks = left.looks.saturating_sub(pairs);
+        return None;
+    }
+    left.looks -= looks;
+    left.heights -= heights.len();
+    let to3 = |x: f64, y: f64| o + u * x + v * y;
+    let at = |e: usize, y: f64| {
+        let (a, b) = edges[e];
+        a.x + (b.x - a.x) * ((y - a.y) / (b.y - a.y)).clamp(0.0, 1.0)
+    };
+    let mut out = Vec::new();
+    let mut piece = |(l, r): (usize, usize), lo: f64, hi: f64| {
+        let [a, b, c, d] = [to3(at(l, lo), lo), to3(at(r, lo), lo), to3(at(r, hi), hi), to3(at(l, hi), hi)];
+        for t in [[a, b, c], [a, c, d]] {
+            let turn = (t[1] - t[0]).cross(t[2] - t[0]).dot(n);
+            if turn.abs() > 1e-12 {
+                out.push(if turn < 0.0 { [t[0], t[2], t[1]] } else { t });
+            }
+        }
+    };
+    // what lies between the same two edges over several heights is one piece, not one for each
+    let mut open: std::collections::BTreeMap<(usize, usize), f64> = Default::default();
+    for h in heights.windows(2) {
+        crate::deadline::poll();
+        let mid = (h[0] + h[1]) / 2.0;
+        let mut across: Vec<(f64, usize)> = edges.iter().enumerate().filter(|(_, (a, b))| a.y < mid && b.y > mid).map(|(e, _)| (at(e, mid), e)).collect();
+        across.sort_by(|p, q| p.0.total_cmp(&q.0));
+        // (two edges on top of each other have nothing between them)
+        let now: std::collections::BTreeMap<(usize, usize), f64> = across.chunks_exact(2).filter(|p| p[1].0 - p[0].0 >= 1e-7).map(|p| (p[0].1, p[1].1)).map(|k| (k, open.get(&k).copied().unwrap_or(h[0]))).collect();
+        open.iter().filter(|(k, _)| !now.contains_key(k)).for_each(|(k, lo)| piece(*k, *lo, h[0]));
+        open = now;
+    }
+    if let Some(top) = heights.last() {
+        open.iter().for_each(|(k, lo)| piece(*k, *lo, *top));
+    }
+    Some(out)
+}
+
 /// Rings (with their holes) of more points than this are triangulated without the T-junction pass.
 const MAX_T_JUNCTION_POINTS: usize = 5_000;
 

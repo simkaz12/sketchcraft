@@ -516,6 +516,45 @@ pub(crate) fn host_under(m: &Model, scope: &Scope, outline: &[DVec3]) -> Option<
         .map(|(id, _)| id)
 }
 
+fn lowest_between(ring: &[DVec3], along: DVec3, from: f64, to: f64) -> Option<f64> {
+    let mut lowest: Option<f64> = None;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let (sa, sb) = (along.dot(a), along.dot(b));
+        if sa.max(sb) < from || sa.min(sb) > to {
+            continue;
+        }
+        let heights = if (sb - sa).abs() < 1e-12 {
+            [a.z, b.z]
+        } else {
+            [from, to].map(|s| a.lerp(b, ((s - sa) / (sb - sa)).clamp(0.0, 1.0)).z)
+        };
+        let here = heights[0].min(heights[1]);
+        lowest = Some(lowest.map_or(here, |z: f64| z.min(here)));
+    }
+    lowest
+}
+
+pub(crate) fn foot_under(m: &Model, scope: &Scope, outline: &[DVec3]) -> Option<f64> {
+    let n = geom::newell(outline).normalize_or_zero();
+    if n == DVec3::ZERO || n.z.abs() > 1e-6 {
+        return None;
+    }
+
+    let w = n.dot(outline[0]);
+    let along = DVec3::Z.cross(n).normalize();
+    let (from, to) = outline.iter().map(|p| along.dot(*p)).fold((f64::MAX, f64::MIN), |(lo, hi), s| (lo.min(s), hi.max(s)));
+    let top = outline.iter().map(|p| p.z).fold(f64::MIN, f64::max);
+    let under_head = along * ((from + to) / 2.0) + n * w + DVec3::Z * (top - CORNER_TOL);
+
+    let (_, host) = scope
+        .faces(m)
+        .filter(|(id, f)| f.outer.len() >= 3 && (n.dot(m.p(f.outer[0])) - w).abs() <= FLAT_TOL && m.normal(*id).dot(n).abs() > 1.0 - 1e-6)
+        .find(|&(id, f)| m.contains(id, under_head - n * (n.dot(under_head) - n.dot(m.p(f.outer[0])))))?;
+
+    lowest_between(&m.pts(&host.outer), along, from, to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

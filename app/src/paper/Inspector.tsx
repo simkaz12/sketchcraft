@@ -7,7 +7,7 @@ import type { Reply, Scene } from "../engine";
 import { describe, isDim, isShape, isTable, isText, paperItems, type Align, type Border, type PaperItem, type TableItem } from "./items";
 import { useLocale } from "../locale";
 import { TagStyles } from "../tagstyles";
-import { opacityOf, paperId, PAPERS, parseScale, percentOf, scaleText, STANDARD_VIEWS, viewArgs, viewName, viewportsOf, type SheetInfo, type ViewportItem } from "./pages";
+import { opacityOf, paperId, PAPERS, parallelScale, parseScale, percentOf, scaleText, STANDARD_VIEWS, viewArgs, viewName, viewportsOf, type SheetInfo, type ViewportItem } from "./pages";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 
@@ -112,6 +112,24 @@ function ViewportInspector({ v, scene, run, onDone, goInside }: { v: ViewportIte
             ))}
           </datalist>
         </span>
+        {v.view?.type === "view3d" && (
+          <>
+            <span>{tr("paper.insp.perspective")}</span>
+            <span>
+              <input
+                type="checkbox"
+                aria-label={tr("paper.insp.perspective")}
+                title={tr("paper.insp.perspectiveTip")}
+                data-testid="viewport-perspective"
+                checked={v.view.parallel !== true}
+                onChange={(e) =>
+                  // to scale is parallel: the engine turns perspective off with a scale. Back on: the same camera and scene
+                  void run({ cmd: "viewport_edit", id: v.id, ...(e.target.checked ? { view: { ...v.view, parallel: false }, ...(v.scene ? { scene: v.scene } : {}) } : { scale: parallelScale(v) }) })
+                }
+              />
+            </span>
+          </>
+        )}
         <span>{tr("paper.insp.opacity")}</span>
         <span className="opacity-field">
           <input

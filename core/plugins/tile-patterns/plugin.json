@@ -1,0 +1,20 @@
+{
+  "name": "Tile and paving patterns",
+  "version": "1.0.0",
+  "requires": "0.3.25",
+  "author": "SketchCraft",
+  "description": "Lay tiles, bricks, pavers or boards on a selected face of any outline, holes too: grid, brick bond, herringbone, basket weave, hexagon, Versailles, ashlar, crazy paving, wood planks or chevron. Choose the tile size, joint, thickness, turn, start point and two or three colours. Tiles at the edges are cut cleanly to the outline, and you see how many whole and cut tiles it takes and how much is waste before it is built. Grouped, one Undo.",
+  "commands": [
+    {
+      "id": "tile-pattern",
+      "label": "Tile and paving patterns…",
+      "hint": "Select a face, then lay a tile or paving pattern on it",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"1\"/><path d=\"M3 12h18M12 3v18M7.5 3v9M16.5 12v9\"/></svg>"
+    },
+    {
+      "id": "tile-sample",
+      "label": "Tile and paving patterns: sample patio",
+      "hint": "Draw an L-shaped patio with a round planter and tile it in herringbone"
+    }
+  ]
+}

@@ -97,10 +97,12 @@ pub fn build_opts_size(m: &Model, sw: f64, sh: f64, project: &str, mut pages: Ve
         };
         place(&mut page.viewports, sw, sh);
         let mut cv = Cv::new(sh);
-        // sheet border
-        cv.rect(10.0 * PT, 10.0 * PT, (sw - 20.0) * PT, (sh - 20.0) * PT, &pens.ink(pens.border));
-        // the title block first: the project (H1) and the page's title (H2) lead the page in reading order
-        title_block(&mut cv, &pens, project, &page.title, date, o.first + pi + 1, total, sw, sh);
+        if !page.plain {
+            // sheet border
+            cv.rect(10.0 * PT, 10.0 * PT, (sw - 20.0) * PT, (sh - 20.0) * PT, &pens.ink(pens.border));
+            // the title block first: the project (H1) and the page's title (H2) lead the page in reading order
+            title_block(&mut cv, &pens, project, &page.title, date, o.first + pi + 1, total, sw, sh);
+        }
         // kept drawings first; every other viewport on its own thread (a few at a time), drawn in order
         for d in draw_viewports(m, &bm, &page.viewports, &pens, sh, o.cache, None) {
             cv.out.extend(d?.iter().cloned());
@@ -279,10 +281,12 @@ pub(crate) fn viewport(m: &Model, bm: &Model, v: &ViewportSpec, pens: &Pens, sh:
     } else {
         super::project::view(&mut cv, m, bm, v, pens)?
     };
-    cv.rect(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, &pens.ink(pens.thin));
-    cv.role = Role::Caption;
-    cv.text(v.x * PT, y(v.y + v.h + 5.0), &label, 8.0, true, pens.ink, 0.0);
-    cv.role = Role::Paragraph;
+    if !v.page_art {
+        cv.rect(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, &pens.ink(pens.thin));
+        cv.role = Role::Caption;
+        cv.text(v.x * PT, y(v.y + v.h + 5.0), &label, 8.0, true, pens.ink, 0.0);
+        cv.role = Role::Paragraph;
+    }
     // what the viewport is, for the PDF's figure description: its caption, then the labels, dimensions and
     // tags drawn in it (a screen reader reads a figure's description in place of what's inside)
     for p in cv.out.iter_mut() {
@@ -316,7 +320,7 @@ pub(crate) fn viewport(m: &Model, bm: &Model, v: &ViewportSpec, pens: &Pens, sh:
         }
     }
     if let Some(d) = denom {
-        if v.scale.is_some() {
+        if v.scale.is_some() && !v.page_art {
             scale_bar(&mut cv, pens, v, d, matches!(m.units.as_str(), "ft" | "in"));
         }
     }

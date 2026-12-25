@@ -395,6 +395,7 @@ export function useEditor(P: EditorProps) {
       }
       if (tool === "select") {
         if (hitItem(raw) != null) return true;
+        if (page.plain) return false; // a page with a title block of its own: there is none of ours to edit
         const tb = titleBlock(w, h);
         const inside = (r: Rect) => raw[0] >= r[0] && raw[0] <= r[0] + r[2] && raw[1] >= r[1] && raw[1] <= r[1] + r[3];
         if (inside(tb.project)) setEditField({ key: "project", rect: tb.project, value: page.fields?.project ?? "" });

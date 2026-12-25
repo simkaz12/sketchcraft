@@ -184,6 +184,44 @@ try {
   p = await curve((r) => r.length === 4 && near([far(r)], [far(was) + 1]));
   check(p.length === 4 && near([far(p)], [far(was) + 1]), 'a point dragged inside a component lands under the pointer', say(p));
   await shot('component.png');
+
+  // three lines and a curve (#939): a face, and once welded, an outline whose straight sides stay straight
+  await run({ cmd: 'new' });
+  await run({ cmd: 'line', points: [[0, 0, 0], [0, 3, 0], [6, 3, 0], [6, 0, 0]] });
+  await until(async () => (await edges()).length === 3, 8000);
+  await page.evaluate(() => window.__sketchcraftApi.current.view('top'));
+  await page.evaluate(() => window.__sketchcraftApi.current.fit());
+  await wait(1200);
+  await page.keyboard.press('u');
+  for (const q of [[0, 0, 0], [2, 1.2, 0], [4, 0.4, 0], [6, 0, 0]]) {
+    const at = await px(q);
+    await page.mouse.move(at.x, at.y, { steps: 4 });
+    await wait(150);
+    await page.mouse.click(at.x, at.y);
+    await wait(150);
+  }
+  await page.keyboard.press('Enter');
+  const faces = () => page.evaluate(() => new Set(window.__sketchcraftLive.current.scene.triFace).size);
+  check(await until(async () => (await faces()) === 1, 8000), 'a curve drawn from the end of one line to another makes a face');
+  await shot('closed.png');
+  await page.keyboard.press('Escape');
+  await run({ cmd: 'weld', edges: (await edges()).map((e) => e.id) });
+  await until(async () => (await edges()).every((e) => e.curve !== null), 8000);
+  await page.keyboard.press(' ');
+  await twice([3, 3, 0]);
+  check(await until(async () => (await coach()).includes('6 points'), 8000), 'the welded outline has a point at each corner and each click', await coach());
+  await wait(500);
+  const spot2 = (await points((await edges())[0].id)).find((q) => q[0] > 1.5 && q[0] < 2.5);
+  await drag(spot2, [2, 2, 0]);
+  const sides = async () => (await edges()).filter((e) => Math.hypot(e.a[0] - e.b[0], e.a[1] - e.b[1]) > 2.9).length;
+  p = await curve((q) => q.some((r) => near(r, [2, 2, 0])));
+  check(p.some((r) => near(r, [2, 2, 0])) && (await sides()) === 3 && (await faces()) === 1, 'moving the curve leaves the three lines straight and keeps the face', say(p));
+  check(await $('curve-corner').innerText() === 'Sharp corner', 'the picked point can be made a corner');
+  const pieces = (await edges()).length;
+  await $('curve-corner').click();
+  check(await until(async () => (await edges()).length === pieces - 11, 8000), 'as a corner, its side to the next corner is one straight edge', `${pieces} -> ${(await edges()).length}`);
+  check(await until(async () => (await $('curve-corner').innerText()) === 'Smooth point', 5000), 'and it can be made smooth again');
+  await shot('corner.png');
   check(!problems.length, 'no errors in the page', problems.join(' | '));
 } catch (e) {
   check(false, 'the story ran to its end', e.stack);

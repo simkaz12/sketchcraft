@@ -6,7 +6,7 @@ const g = globalThis as Record<string, unknown>;
 g.window ??= globalThis;
 const { contextItems } = await import("../src/contextmenu");
 
-const now = (n = 4): CurveNow => ({ points: Array.from({ length: n }, (_, i) => [i, i % 2, 0] as [number, number, number]), closed: false, segments: 4 });
+const now = (n = 4): CurveNow => ({ points: Array.from({ length: n }, (_, i) => [i, i % 2, 0] as [number, number, number]), closed: false, segments: 4, corners: Array(n).fill(false) });
 function editor(read: (edge: number) => Promise<CurveNow | null>, ok = true) {
   const onGone = vi.fn();
   const sent: Record<string, unknown>[] = [];

@@ -251,9 +251,17 @@ export class Scratchpad {
     if (text === null) return;
     const strokes = unpackPad(text);
     if (!strokes) return;
-    this.store.replaceAll(strokes);
-    // what came live while the pad was on its way goes back on it
+    // what this person drew while the pad was on its way stays theirs: the pad may not have it yet, or only its start
+    // (only for the first pad after joining: a later one is the host's word on what is left)
+    const own = this.ready || !this.link ? [] : this.store.strokes().filter((s) => s.owner === this.owner).map((s) => ({ ...s, pts: [...s.pts] }));
+    const mine = new Set(own.map(strokeKey));
+    this.store.replaceAll(strokes.filter((s) => !mine.has(strokeKey(s))));
+    // what came live meanwhile goes back on it
     for (const s of this.early) this.store.begin(s);
+    for (const s of own) {
+      this.store.begin(s);
+      if (this.sending?.id !== s.id) this.store.end(s.owner, s.id);
+    }
     this.early = [];
     this.ready = true;
   }

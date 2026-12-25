@@ -218,3 +218,99 @@ fn a_curve_made_into_a_component_can_still_be_edited_there() {
     to.as_array_mut().unwrap().pop();
     ok(&mut e, json!({"cmd": "curve_edit", "edge": edge, "points": to}));
 }
+
+/// a face's area, signs aside
+fn area(e: &Engine, f: &sketchcraft::model::Face) -> f64 {
+    let ring = |l: &Vec<sketchcraft::model::Id>| {
+        let p = e.model.pts(l);
+        ((0..p.len()).map(|i| p[i].x * p[(i + 1) % p.len()].y - p[i].y * p[(i + 1) % p.len()].x).sum::<f64>() / 2.).abs()
+    };
+    ring(&f.outer) - f.holes.iter().map(ring).sum::<f64>()
+}
+fn areas(e: &Engine) -> Vec<f64> {
+    let mut a: Vec<f64> = e.model.faces.values().map(|f| area(e, f)).collect();
+    a.sort_by(f64::total_cmp);
+    a
+}
+
+#[test]
+fn a_curve_that_closes_a_shape_makes_a_face_like_lines_do() {
+    // three sides, then the curve (#939)
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "line", "points": [[0, 0, 0], [0, 1, 0], [2, 1, 0], [2, 0, 0]]}));
+    ok(&mut e, json!({"cmd": "spline", "points": [[0, 0, 0], [0.7, 0.4, 0], [1.4, 0.1, 0], [2, 0, 0]]}));
+    assert_eq!(e.model.faces.len(), 1);
+    sound(&e);
+    // the curve first, then the lines; and a long one
+    for segments in [12, 100] {
+        let mut e = Engine::new();
+        ok(&mut e, json!({"cmd": "spline", "points": [[0, 0, 0], [0.7, 0.4, 0], [1.4, 0.1, 0], [2, 0, 0]], "segments": segments}));
+        ok(&mut e, json!({"cmd": "line", "points": [[0, 0, 0], [0, 1, 0], [2, 1, 0], [2, 0, 0]]}));
+        assert_eq!(e.model.faces.len(), 1, "{segments}");
+    }
+    // a wing: a rectangle with a curve out from one end is two faces side by side
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [4, 1, 0]}));
+    ok(&mut e, json!({"cmd": "spline", "points": [[4, 0, 0], [4.8, 0.3, 0], [4.7, 0.8, 0], [4, 1, 0]]}));
+    let a = areas(&e);
+    assert!(a.len() == 2 && (a[1] - 4.).abs() < 1e-9 && a[0] > 0.5, "{a:?}");
+    // a curve across a face cuts it in two, with nothing counted twice
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [4, 1, 0]}));
+    ok(&mut e, json!({"cmd": "spline", "points": [[0, 0, 0], [1, 0.7, 0], [3, 0.3, 0], [4, 1, 0]]}));
+    let a = areas(&e);
+    assert!(a.len() == 2 && (a.iter().sum::<f64>() - 4.).abs() < 1e-9, "{a:?}");
+    // one that is not flat with the lines makes none
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "line", "points": [[0, 0, 0], [0, 1, 0], [2, 1, 0], [2, 0, 0]]}));
+    ok(&mut e, json!({"cmd": "spline", "points": [[0, 0, 0], [0.7, 0.4, 0.5], [1.4, 0.1, 0.2], [2, 0, 0]]}));
+    assert_eq!(e.model.faces.len(), 0);
+}
+
+#[test]
+fn a_weld_of_lines_and_a_curve_keeps_its_straight_sides() {
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "line", "points": [[0, 0, 0], [0, 1, 0], [2, 1, 0], [2, 0, 0]]}));
+    ok(&mut e, json!({"cmd": "spline", "points": [[0, 0, 0], [0.7, 0.4, 0], [1.4, 0.1, 0], [2, 0, 0]]}));
+    let edges: Vec<u64> = e.model.edges.keys().map(|k| *k as u64).collect();
+    ok(&mut e, json!({"cmd": "weld", "edges": edges}));
+    let (was, n) = (areas(&e)[0], count(&e));
+    let p = ok(&mut e, json!({"cmd": "curve_points", "edge": edges[0]}));
+    let points = p["points"].as_array().unwrap().clone();
+    assert_eq!((points.len(), p["closed"].clone(), p["segments"].clone(), p["drawn"].clone()), (6, json!(true), json!(12), json!(true)), "{p}");
+    assert_eq!(p["corners"].as_array().unwrap().iter().filter(|c| **c == true).count(), 4, "{p}");
+    // sent back as they are, nothing moves
+    ok(&mut e, json!({"cmd": "curve_edit", "edge": edges[0], "points": points}));
+    assert!((areas(&e)[0] - was).abs() < 1e-9 && count(&e) == n, "{was} {:?}", areas(&e));
+    // one point of the curve moved: the three sides are still lines
+    let at = points.iter().position(|q| near(&json!([q]), &json!([[0.7, 0.4, 0.]]))).unwrap();
+    let mut to = points.clone();
+    to[at] = json!([0.7, 0.6, 0]);
+    ok(&mut e, json!({"cmd": "curve_edit", "edge": edges[0], "points": to}));
+    assert_eq!((e.model.faces.len(), count(&e)), (1, n));
+    let long = e.model.edges.values().filter(|x| e.model.p(x.a).distance(e.model.p(x.b)) > 0.9).count();
+    assert_eq!(long, 3);
+    sound(&e);
+    // saved, opened and copied turned round, the corners stay
+    e.model = serde_json::from_str(&serde_json::to_string(&e.model).unwrap()).unwrap();
+    assert_eq!(ok(&mut e, json!({"cmd": "curve_points", "edge": edges[0]}))["corners"], p["corners"]);
+}
+
+#[test]
+fn a_point_turns_into_a_corner_and_back() {
+    let mut e = Engine::new();
+    let edge = ok(&mut e, json!({"cmd": "spline", "points": WAVE}))["edges"][0].clone();
+    ok(&mut e, json!({"cmd": "curve_edit", "edge": edge, "points": WAVE, "corners": [false, true, true, false]}));
+    // 12 pieces, one straight side, 12 pieces (with one point at each end those are straight too)
+    let edge = *e.model.edges.keys().next().unwrap();
+    let p = ok(&mut e, json!({"cmd": "curve_points", "edge": edge}));
+    assert!(near(&p["points"], &json!(WAVE)) && p["corners"] == json!([false, true, true, false]), "{p}");
+    let straight = |e: &Engine| e.model.edges.values().any(|x| (e.model.p(x.a).distance(e.model.p(x.b)) - 2f64.sqrt()).abs() < 1e-9);
+    assert!(straight(&e));
+    ok(&mut e, json!({"cmd": "curve_edit", "edge": edge, "points": WAVE, "corners": [false, false, false, false], "segments": 12}));
+    assert!(!straight(&e) && e.model.edges.len() == 36);
+    let edge = *e.model.edges.keys().next().unwrap();
+    assert!(no(&mut e, json!({"cmd": "curve_edit", "edge": edge, "points": WAVE, "corners": [true]})).contains("each point"));
+    assert!(no(&mut e, json!({"cmd": "curve_edit", "edge": edge, "points": [[0, 0, 0], [1, 1, 0], [1, 1, 0], [3, 1, 0]], "corners": [false, true, true, false]})).contains("one place"));
+    sound(&e);
+}

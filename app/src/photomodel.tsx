@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import { type Reply, type SavedView, type Scene } from "./engine";
 import { parseLength } from "./units";
-import { Sheet } from "./sheet";
+import { Sheet, SheetFoot } from "./sheet";
 import { useLocale } from "./locale";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
@@ -245,19 +245,18 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
           )}
         </aside>
       </div>
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" disabled={!ready} onClick={() => solve(false)} title={t("photomodel.solveTip")}>
+      <SheetFoot>
+        <button className="btn ghost" disabled={!ready} onClick={() => solve(false)} title={t("photomodel.solveTip")}>
           {t("photomodel.solve").replace("{n}", () => String(String(ready)))}
         </button>
-        <button className="btn small ghost" disabled={!ready || !edges.length} onClick={() => solve(true)} title={t("photomodel.solveBuildTip")}>
+        <button className="btn ghost" disabled={!ready || !edges.length} onClick={() => solve(true)} title={t("photomodel.solveBuildTip")}>
           {t("photomodel.solveBuild")}
         </button>
-        <span className="muted small">{result ? t("photomodel.resultLine").replace("{n}", () => String(String(result.placed))) : t("photomodel.sameCorner")}</span>
-        <span style={{ flex: 1 }} />
-        <button className="btn small ghost" onClick={onClose}>
+        <span className="muted small foot-note">{result ? t("photomodel.resultLine").replace("{n}", () => String(String(result.placed))) : t("photomodel.sameCorner")}</span>
+        <button className="btn primary" onClick={onClose}>
           {t("pos.done")}
         </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

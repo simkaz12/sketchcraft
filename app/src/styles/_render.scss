@@ -4,17 +4,13 @@
 /* photoreal render window */
 
 .sheet.render-dlg {
-  display: flex;
-  flex-direction: column;
-  width: min(980px, calc(100vw - 32px));
+  width: min(1060px, calc(100vw - 32px));
+  height: min(740px, calc(100vh - 48px));
 }
 
 .render-view {
   @include grid-center;
-  flex: 0 1 56vh;
-  min-height: min(130px, 24vh);
-  margin-bottom: 12px;
-  border-radius: 10px;
+  min-height: 0;
   overflow: hidden;
   background: var(--line);
 
@@ -35,6 +31,7 @@
     place-items: center;
     width: 100%;
     height: 100%;
+    background: center / cover no-repeat;
   }
 }
 
@@ -59,18 +56,18 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.render-dlg.more .render-view {
-  flex-basis: 35vh;
-}
-
-.render-empty {
-  color: var(--muted, #6b7083);
+.render-empty:not(:empty) {
+  align-self: end;
+  margin: 14px;
+  padding: 6px 11px;
+  border-radius: $radius-md;
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgba(16, 15, 26, 0.2);
   font-size: $font-xl;
 }
 
-.render-controls {
-  flex: none;
-  max-height: 58vh;
+.sheet-col > .render-controls {
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -82,10 +79,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  align-content: flex-start;
   gap: 8px 16px;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  max-height: 40vh;
-  padding: 2px;
+  padding: 2px 2px 10px;
 
   > .seg, > .field, > .render-frames {
     flex-wrap: wrap;
@@ -93,7 +92,7 @@
   }
 
   > .field {
-    justify-content: flex-start;
+    flex-basis: 100%;
   }
 
   > .render-more, > .render-blender, > .render-frames {
@@ -138,28 +137,47 @@
 }
 /* the Render dialog's "More settings" */
 
+.render-controls .render-save-scene,
 .render-controls .render-more-toggle {
   margin-right: auto;
 }
 
+/* one setting to a row: its name and value on the left, the control on the right */
 .render-more {
-  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   margin: 0;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--line, #e3e5ec);
-  border-radius: 10px;
+  padding: 10px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--line, #e3e5ec);
+
+  .field {
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
+    margin: 0;
+
+    > span:first-child {
+      flex: 1;
+      min-width: 0;
+    }
+
+    > .row {
+      flex: none;
+    }
+  }
 
   .field input[type="range"] {
-    width: 130px;
+    flex: none;
+    width: 150px;
     padding: 0;
     border: 0;
     background: none;
   }
 
   .field select {
+    flex: none;
     width: 190px;
   }
 
@@ -170,17 +188,13 @@
   }
 
   .field.check {
+    justify-content: flex-start;
     gap: 6px;
-    margin-top: 0;
   }
 
   > .btn {
     justify-self: start;
     margin-top: 6px;
-  }
-
-  @media (max-width: 720px) {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -216,18 +230,31 @@
 
 /* the HDRI choice in "More settings": a file, then its turn and strength */
 .render-hdri {
-  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 20px;
+  gap: 4px;
 
   .render-hdri-file {
-    grid-column: 1 / -1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    font-size: $font-m;
-    color: var(--muted);
+    gap: 4px 8px;
+    font-size: $font-l;
+
+    > span:first-child {
+      flex: 1;
+    }
+
+    .btn {
+      flex: none;
+      white-space: nowrap;
+    }
+
+    // "None: the plain sky", under the name and the button
+    .btn + span {
+      flex: 1 0 100%;
+      color: var(--muted);
+      font-size: $font-m;
+    }
   }
 }
 
@@ -239,4 +266,11 @@
   max-width: calc(100% - 20px);
   padding: 10px 16px;
   background: var(--panel);
+}
+
+/* a short window: the room goes to the settings, not the line under the title */
+@media (max-height: 640px) {
+  .render-dlg .sheet-head .muted {
+    display: none;
+  }
 }

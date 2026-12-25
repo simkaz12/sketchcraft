@@ -9,6 +9,8 @@ export const LINKS = {
   changelog: "https://github.com/jasonsutter87/sketchcraft/blob/main/CHANGELOG.md",
   issues: "https://github.com/jasonsutter87/sketchcraft/issues",
   plugins: "https://trysketchcraft.com/plugins/",
+  "claude-code": "https://claude.com/claude-code",
+  agents: "https://github.com/jasonsutter87/sketchcraft/blob/main/docs/dev/ai-recipes.md",
 } as const;
 
 export type LinkName = keyof typeof LINKS;

@@ -2,7 +2,7 @@
 // and the SubD box starter. Both end in SubD mode with the cage ready to shape.
 import { useState } from "react";
 import { useLocale } from "./locale";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { type Run } from "./panelkit";
 
 /** A cube cage, 2 m on a side with its base on the ground: eight points, six quads. */
@@ -40,14 +40,14 @@ export function SubdivideDialog({ name, component, onGo, onClose }: { name: stri
         {component ? `${t("subdiv.comp")} ` : ""}
         {t("subdiv.land").replace("{how}", () => String(t("subdiv.how")))}
       </p>
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small primary" autoFocus onClick={() => onGo({ levels, keepSharp })}>
-          {t("subdiv.title")}
-        </button>
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("dialog.cancel")}
         </button>
-      </div>
+        <button className="btn primary" autoFocus onClick={() => onGo({ levels, keepSharp })}>
+          {t("subdiv.title")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

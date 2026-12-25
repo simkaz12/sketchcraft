@@ -131,6 +131,29 @@ export function splinePoints(points: P3[], closed: boolean, segments: number): P
   return made > 0 ? take(f64, out, made) : take(f64, base, -made);
 }
 
+/** `splinePoints` for a curve with sharp corners (#939), as the engine draws it (core/src/curveedit.rs `through`): it stops at
+ *  each corner and starts afresh, and is one straight edge between two of them. `spans`: which stretch each edge is in. */
+export function corneredPoints(points: P3[], corners: boolean[], closed: boolean, segments: number): { line: P3[]; spans: number[] } {
+  const n = points.length;
+  const bends = points.map((_, i) => i).filter((i) => corners[i] && (closed || (i > 0 && i < n - 1)));
+  if (!bends.length) {
+    const line = splinePoints(points, closed, segments);
+    return { line, spans: line.slice(1).map((_, i) => Math.floor(i / segments)) };
+  }
+  const stops = closed ? [...bends, bends[0] + n] : [0, ...bends, n - 1];
+  const each: P3[][] = Array.from({ length: closed ? n : n - 1 }, () => []);
+  for (let s = 0; s + 1 < stops.length; s++) {
+    const [from, to] = [stops[s], stops[s + 1]];
+    const part = Array.from({ length: to - from + 1 }, (_, i) => points[(from + i) % n]);
+    const line = part.length === 2 ? part : splinePoints(part, false, segments);
+    const k = Math.max(1, Math.round((line.length - 1) / (to - from)));
+    line.slice(0, -1).forEach((p, i) => each[(from + Math.min(to - from - 1, Math.floor(i / k))) % n].push(p));
+  }
+  const line = each.flat();
+  line.push(points[closed ? 0 : n - 1]);
+  return { line, spans: each.flatMap((e, i) => e.map(() => i)) };
+}
+
 // ---- the Door and Window tools (viewmath/src/opening.rs) --------------------
 
 export type OpeningSpot = { ok: true; corners: [P3, P3, P3, P3] } | { ok: false; why: string };

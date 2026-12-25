@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { exec, loadScene, type GroupInfo, type Reply, type Scene } from "./engine";
 import { pickSave } from "./files";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
 import { beginPlayback, boardsOn, changes, currentOf, exportPlan, findFrames, frameTag, gifFps, onionTags, ONION_AFTER, ONION_BEFORE, parseFps, step, traceName, wanted, type FlipFrame, type FlipView } from "./flipbook";
 
@@ -108,7 +108,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     const fs = framesRef.current;
     const f = fs.find((x) => x.n === n);
     if (!f) return;
-    await exec({ cmd: "close" });
+    await exec({ cmd: "close", all: true });
     // the frames are a render behind: a group this bar made a moment ago may not be in them yet, so it is remembered
     // (two quick opens of one frame used to make two "Frame N" groups)
     const known = f.trace ?? rememberedTrace(n, groupsRef.current);
@@ -207,7 +207,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     if (f.trace === null) return setMsg(t("flip.nothingToCopy"));
     setMsg("");
     // the next frame's own tracing goes, and the copy takes its place
-    await exec({ cmd: "close" });
+    await exec({ cmd: "close", all: true });
     if (next.trace !== null) await exec({ cmd: "delete", ids: [next.trace] });
     const c = await exec({ cmd: "copy", group: f.trace, by: [0, 0, 0], name: traceName(next.n) });
     const id = typeof c.group === "number" ? c.group : null;
@@ -346,15 +346,14 @@ export function FlipbookExportDialog({ scene, camera, base, onClose, onToast }: 
           {err}
         </div>
       )}
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" disabled={busy || !frames.length} onClick={() => void go()} data-testid="flip-export-go">
-          {busy ? t("flip.export.working") : t("flip.export.go")}
-        </button>
-        <span style={{ flex: 1 }} />
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("dialog.cancel")}
         </button>
-      </div>
+        <button className="btn primary" disabled={busy || !frames.length} onClick={() => void go()} data-testid="flip-export-go">
+          {busy ? t("flip.export.working") : t("flip.export.go")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

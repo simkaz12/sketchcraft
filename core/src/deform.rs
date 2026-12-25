@@ -117,7 +117,7 @@ fn axis_vec(a: &AxisSpec) -> Result<DVec3> {
 }
 
 /// Run a deform on the selection `ids` of `m` (the model being edited).
-pub fn run(m: &mut Model, s: Spec) -> Result<Value> {
+pub fn run(m: &mut Model, s: Spec, placed_outside: &BTreeSet<Id>) -> Result<Value> {
     let kind = match s.kind.to_ascii_lowercase().as_str() {
         "bend" => Kind::Bend,
         "taper" => Kind::Taper,
@@ -158,7 +158,7 @@ pub fn run(m: &mut Model, s: Spec) -> Result<Value> {
     for i in inst {
         let (def, shared) = {
             let ins = &m.instances[&i];
-            (ins.def, m.instances.values().filter(|x| x.def == ins.def).count() > 1)
+            (ins.def, m.placements_of(ins.def) > 1 || placed_outside.contains(&ins.def))
         };
         let t = m.instances[&i].transform;
         let to_local = DMat3::from_mat4(t);
@@ -167,7 +167,8 @@ pub fn run(m: &mut Model, s: Spec) -> Result<Value> {
         }
         let to_local = to_local.inverse();
         let name = m.definitions[&def].name.clone();
-        let new_def = m.make_unique(i)?;
+        let new_def = if shared { m.copy_definition(def)? } else { def };
+        m.instances.get_mut(&i).unwrap().def = new_def;
         if shared {
             all_notes.push(format!("component \"{name}\" is placed more than once, so this placement was made unique first (now \"{}\"); the others are unchanged", m.definitions[&new_def].name));
         }

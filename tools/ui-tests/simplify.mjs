@@ -84,7 +84,13 @@ try {
   check((await p.locator('[data-field="simplify-percent"]').inputValue()) === '50', 'the slider moves the field');
   await p.locator('[data-field="simplify-percent"]').fill('0');
   await p.locator('[data-action="simplify-apply"]').click();
-  check((await p.locator('.simplify [role=alert]').count()) === 1 && (await count()) === 18432, 'a share of 0 is refused in words and nothing changes');
+  // (the picture's preview is a step taken back: it may still be on its way out)
+  const settles = async (n) => {
+    for (let i = 0; i < 40 && (await count()) !== n; i++) await wait(150);
+    return (await count()) === n;
+  };
+  check((await p.locator('.simplify [role=alert]').count()) === 1 && (await settles(18432)), 'a share of 0 is refused in words and nothing changes');
+  check((await p.locator('.simplify [data-testid="sheet-picture"]').count()) === 1, 'the window shows a picture of the table');
   await p.locator('[data-field="simplify-percent"]').fill('10');
   await p.locator('[data-action="simplify-apply"]').click();
   await p.waitForSelector('.simplify', { state: 'detached', timeout: 30000 });
@@ -111,7 +117,8 @@ try {
   await p.waitForFunction(() => /18,432/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {});
   check(/18,432/.test(await p.locator('[data-field="simplify-now"]').innerText()), 'and it opens the same dialog');
   await p.keyboard.press('Escape');
-  await wait(300);
+  // (a preview on its way is taken back first)
+  await p.waitForSelector('.simplify', { state: 'detached', timeout: 15000 }).catch(() => {});
   check((await p.locator('.simplify').count()) === 0, 'Escape closes it without changing anything');
   check((await count()) === before, 'the model is as it was');
 } catch (e) {

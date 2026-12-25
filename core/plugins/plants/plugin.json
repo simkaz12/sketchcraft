@@ -1,0 +1,20 @@
+{
+  "name": "Trees and plants",
+  "version": "1.0.0",
+  "requires": "0.3.25",
+  "author": "SketchCraft",
+  "description": "Grow a broadleaf tree, conifer, palm, birch, willow, shrub, hedge, grass clump or potted plant from a seed: pick its height, spread, season, colour and detail from low poly to detailed, and see the triangle count. Each plant is a component with its bark and leaves as separate painted parts, ready for Scatter. One Undo.",
+  "commands": [
+    {
+      "id": "plants",
+      "label": "Trees and plants…",
+      "hint": "Grow a tree, shrub, hedge, grass or potted plant from a seed",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 21v-7\"/><path d=\"M12 17l-3-3M12 15l3-3\"/><path d=\"M7 12a4 4 0 0 1 1-7.5A4.5 4.5 0 0 1 16 4.5 4 4 0 0 1 17 12z\"/></svg>"
+    },
+    {
+      "id": "plants-sample",
+      "label": "Trees and plants: sample garden",
+      "hint": "One of each plant in a row on a lawn, to try Scatter on"
+    }
+  ]
+}

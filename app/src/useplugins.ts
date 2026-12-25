@@ -2,6 +2,7 @@
 // JavaScript command, a plugin's tool, or a SketchUp Ruby command replayed one undoable
 // SketchCraft command at a time). What the plugins show (results, forms, a tool's hint) is
 // held here for App to draw.
+import { selectable } from "./editcontext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "./locale";
 import { PLUGINS_UI } from "./pluginsui";
@@ -240,8 +241,8 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
 
   // what is picked, as a Ruby script reads it
   const pickedForRuby = () => [
-    ...sel.groups.map((id) => ({ id, name: scene?.groups.find((g) => g.id === id)?.name ?? "", kind: "group" })),
-    ...sel.instances.map((id) => ({ id, name: scene?.instances.find((i) => i.id === id)?.name ?? "", kind: "instance" })),
+    ...sel.groups.map((id) => ({ id, name: (scene && selectable(scene).groups.find((g) => g.id === id)?.name) ?? "", kind: "group" })),
+    ...sel.instances.map((id) => ({ id, name: (scene && selectable(scene).instances.find((i) => i.id === id)?.name) ?? "", kind: "instance" })),
     ...sel.faces.map((id) => ({ id, name: "", kind: "face" })),
     ...sel.edges.map((id) => ({ id, name: "", kind: "edge" })),
   ];

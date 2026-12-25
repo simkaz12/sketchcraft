@@ -191,11 +191,11 @@ pub fn read(path: &Path) -> Result<Scan> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj")) {
         bail!("a scan comes in as an .obj file (scanning apps can export one)");
     }
-    let len = std::fs::metadata(path).with_context(|| format!("can't read {}", path.display()))?.len();
+    let len = crate::safety::regular_len(path).with_context(|| format!("can't read {}", path.display()))?;
     if len > MAX_FILE {
         bail!("{} is {} MB; SketchCraft reads scans up to {} MB", path.display(), len >> 20, MAX_FILE >> 20);
     }
-    let text = String::from_utf8(std::fs::read(path)?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    let text = String::from_utf8(crate::safety::read_regular(path, MAX_FILE)?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
     let dir = path.parent().unwrap_or(Path::new("."));
     // a bare file name beside the .obj, never a path out of its folder
     let beside = |name: &str| -> Option<PathBuf> {
@@ -207,6 +207,9 @@ pub fn read(path: &Path) -> Result<Scan> {
     let mut named: std::collections::HashMap<String, u32> = Default::default();
     // each picture is read once, however many materials name it
     let mut read_already: std::collections::HashMap<PathBuf, Option<u32>> = Default::default();
+    // and each material file, however many lines name it
+    let mut libs: std::collections::HashSet<PathBuf> = Default::default();
+    let mut libs_left = crate::safety::MAX_MTL_BYTES;
     let mut now = u32::MAX;
     let mut textured = false;
     for (k, line) in text.lines().enumerate() {
@@ -231,7 +234,8 @@ pub fn read(path: &Path) -> Result<Scan> {
             }
             Some("mtllib") => {
                 let file = it.collect::<Vec<_>>().join(" ");
-                if let Some(t) = beside(&file).and_then(|p| std::fs::read_to_string(p).ok()) {
+                if let Some(t) = beside(&file).filter(|p| libs.insert(p.clone())).and_then(|p| crate::safety::read_regular_string(&p, libs_left).ok()) {
+                    libs_left = libs_left.saturating_sub(t.len() as u64);
                     let mut material = String::new();
                     for l in t.lines() {
                         let mut w = l.split_whitespace();
@@ -302,7 +306,7 @@ fn few_enough(n: usize) -> Result<()> {
 }
 
 fn picture(p: &Path) -> Option<image::RgbImage> {
-    let mut r = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?;
+    let mut r = image::ImageReader::new(std::io::BufReader::new(crate::safety::open_regular(p).ok()?)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);

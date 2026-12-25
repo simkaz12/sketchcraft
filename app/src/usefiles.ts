@@ -5,13 +5,14 @@ import { isHeavyImport } from "./simplify";
 import { type ExampleData, exampleText } from "./templates";
 import { stopWatching as stopPhotoCraft } from "./photocraft";
 import { stopWatching as stopTextureCraft } from "./texturecraft";
-import { isGltf } from "./modelpath";
+import { isGltf, isDroppable } from "./modelpath";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { choose, confirm } from "./ask";
-import { type DocFile, fileName, replyStamp, samePath, saveOutcome } from "./filestamp";
+import { mayReplace } from "./startfresh";
+import { type DocFile, fileName, replyStamp, samePath, saveOutcome, startEmpty } from "./filestamp";
 import { skpWarning } from "./skpexport";
 import { useLocale } from "./locale";
 import { padSaved, writePadToModel } from "./scratchpad/store";
@@ -108,7 +109,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   const { t: tr } = useLocale();
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
-    if ((scene?.faces.length ?? 0) > 0 && !(await confirm(`Open the ${name} example?`, "It takes the place of the model you have open. That one is kept: File › Restore from backup… brings it back.", "Open example"))) return;
+    if (!(await mayReplace(scene, tr("replace.exampleTitle").replace("{name}", () => name), tr, confirm, tr("replace.example")))) return;
     stopWatching();
     const data_ = await exampleText(data);
     const swap = doc.detach();
@@ -129,16 +130,14 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
    *  does next. Returns `failed`, what to do if the import then fails (a LayOut document replaces the model by itself,
    *  all or nothing: the file is given back), and `latest` (see `DocFile.detach`); or null when the new model couldn't
    *  be made (nothing changed) or another open has started since. */
-  const replaceWithNew = async (fresh: boolean): Promise<{ failed: () => void; latest: () => boolean } | null> => {
+  const replaceWithNew = async (fresh: boolean): Promise<{ failed: () => Promise<unknown> | void; latest: () => boolean } | null> => {
     const swap = doc.detach();
     if (!fresh) return { failed: swap.undo, latest: swap.latest };
-    if (!(await run({ cmd: "new" })).ok) {
-      swap.undo();
-      return null;
-    }
-    if (!swap.latest()) return null;
+    const empty = await startEmpty(run, swap);
+    if (!empty || !swap.latest()) return null;
     setCurrentFile(null);
-    return { failed: () => {}, latest: swap.latest };
+    // the import failed: the model that was open comes back with its file name (a file that can't be read must not leave a blank window)
+    return { failed: empty.failed, latest: swap.latest };
   };
 
   const runTemplate = async (lines: string[]) => {
@@ -212,12 +211,12 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     if (typeof r.instance === "number") setSel({ ...EMPTY, instances: [r.instance] });
   };
 
-  /** files dropped on the window (a browser gives File objects, the desktop app gives paths): a .sketchcraft model or
-   *  .layout document or glTF scene is imported into the open one; anything else is pointed to File › Import / Open, never navigated to */
+  /** files dropped on the window (a browser gives File objects, the desktop app gives paths): a .sketchcraft or
+   *  SketchUp model, .layout document or glTF scene is imported into the open one; anything else is pointed to File › Import / Open, never navigated to */
   const dropFiles = async (items: (File | string)[]) => {
     const nameOf = (i: File | string) => (typeof i === "string" ? i.split(/[\\/]/).pop()! : i.name);
-    const models = items.filter((i) => isGltf(nameOf(i)) || /\.(sketchcraft|layout)$/i.test(nameOf(i)));
-    if (models.length === 0) return say(`${nameOf(items[0])}: drop a .sketchcraft, .layout, .gltf or .glb file here to import it; other files open with File › Import`, true);
+    const models = items.filter((i) => isDroppable(nameOf(i)));
+    if (models.length === 0) return say(`${nameOf(items[0])}: drop a .sketchcraft, .skp, .layout, .gltf or .glb file here to import it; other files open with File › Import`, true);
     for (const i of models) {
       if (typeof i === "string") await importPath(i);
       else await importFile(i);
@@ -331,7 +330,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         const swap = await replaceWithNew(!/\.layout$/i.test(f.name));
         if (!swap) return;
         const ok = await importFile(f, true);
-        if (!ok) return swap.failed();
+        if (!ok) return void (await swap.failed());
         if (!swap.latest()) return;
         setCurrentFile(null);
         setSel(EMPTY);
@@ -363,7 +362,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         const swap = await replaceWithNew(!/\.layout$/i.test(f.name));
         if (!swap) return;
         const ok = await importFile(f, true);
-        if (!ok) return swap.failed();
+        if (!ok) return void (await swap.failed());
         if (!swap.latest()) return;
         setCurrentFile(null);
         setSel(EMPTY);
@@ -394,7 +393,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         setSel(EMPTY);
         pickDimension(null); // a picked dimension belonged to the document before
       }
-      if (!(await importPath(path, true))) swap.failed();
+      if (!(await importPath(path, true))) await swap.failed();
       else if (swap.latest()) {
         setCurrentFile(null);
         setSel(EMPTY);
@@ -566,15 +565,27 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     },
   };
   /** A disconnected drive may come back, so a failed open keeps its recent entry.
-   * A LayOut document becomes an unsaved model. A reload keeps the current view. */
+   * A LayOut document or a SketchUp file becomes an unsaved model. A reload keeps the current view. */
   const openPath = async (path: string, reload = false): Promise<boolean> => {
     const layout = path.toLowerCase().endsWith(".layout");
-    if (!layout && !isModelPath(path)) return false;
+    const skp = path.toLowerCase().endsWith(".skp");
+    if (!layout && !skp && !isModelPath(path)) return false;
+    if (skp) {
+      // as File > Open does it: a new model that belongs to no file, so ⌘S asks where to save and never writes to the .skp
+      stopWatching();
+      const swap = await replaceWithNew(true);
+      if (!swap) return false;
+      setSel(EMPTY);
+      pickDimension(null); // a picked dimension belonged to the document before
+      const ok = await importPath(path, true);
+      if (!ok) await swap.failed();
+      return ok;
+    }
     if (layout) {
       const swap = (await replaceWithNew(false))!;
       const ok = await importPath(path, true);
       if (!ok) {
-        swap.failed();
+        await swap.failed();
         return false;
       }
       if (!swap.latest()) return true;

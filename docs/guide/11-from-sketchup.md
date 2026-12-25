@@ -63,15 +63,19 @@ files saved by SketchUp Make 2017. You get the geometry, groups, components, col
   that could not be read, text labels, dimensions that could not be placed, SketchUp tags. Close it with Esc or
   **Close**, and tick **Only show this when something was left out** to see it less. Scenes, styles and extension data
   in a `.skp` file are not imported.
-- **Guide lines** and **section planes** are read so the file opens, but they are not placed in the model.
+- **Section planes** come in as named section planes. If the model itself has just one, it opens cut by it. In SketchUp a
+  plane inside a group or component cuts only that part; here a section plane cuts the whole model, so those come in
+  switched off, named after what they were in. Turn one on in the **Scenes** panel.
+  In files from SketchUp 2021 and later, a scene saved with a section cut turns that plane on when you show it.
+- **Guide lines** are read so the file opens, but they are not placed in the model.
 - Save your project as `.sketchcraft`. To try an experimental [SketchUp 2026 copy](05-files.md#saving-a-sketchup-copy),
   choose **File › Export › SketchUp (.skp)**. Keep the original. Scenes keep cameras and visibility.
   Scene styles, photos, cuts, annotations and extension data are omitted.
 - **SketchUp LayOut documents.** `.layout` files open directly in the desktop, browser and phone apps, and the Layout
   workspace opens with them: every page is a sheet showing the page at its own size. The page's linework and filled
   shapes are geometry, text and dimensions are editable annotations, and pictures are textured faces. LayOut layers become
-  tags. Linear dimensions keep the values and drawing scale shown on the sheet; radial dimensions and other LayOut-only
-  entities are not imported yet.
+  tags. Linear dimensions keep the values and drawing scale shown on the sheet; SketchUp model views (open the
+  `.skp` itself for those), radial dimensions and other LayOut-only entities are not imported yet.
 - Other CAD and BIM formats: DXF, DWG and IFC ([Files](05-files.md)).
 
 If a file does not open, write it up on the [issue tracker](https://github.com/jasonsutter87/sketchcraft/issues) (there

@@ -107,7 +107,7 @@ export function buildScene(s: Scene, style: PageStyle, clip: THREE.Plane[]): Bui
     const solidOnly = clear ? Float32Array.from(positions, (v, i) => (clear[Math.floor(i / 9)] ? positions[Math.floor(i / 9) * 9 + (i % 3)] : v)) : positions;
     pg.setAttribute("position", new THREE.Float32BufferAttribute(solidOnly, 3));
     pg.setAttribute("normal", new THREE.BufferAttribute(averagedNormals(positions), 3));
-    group.add(new THREE.Mesh(pg, profileMaterial(bg.line, PROFILE_PX, clip)));
+    group.add(new THREE.Mesh(pg, profileMaterial(bg.line, PROFILE_PX, clip, offset)));
   }
 
   beginTextures();

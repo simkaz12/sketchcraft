@@ -726,10 +726,10 @@ impl Model {
                 groups.extend(self.subtree(id));
             } else if let Some(i) = self.instances.get(&id) {
                 defs.insert(i.def);
-            } else if self.definitions.contains_key(&id) {
-                defs.insert(id);
             } else if self.faces.contains_key(&id) {
                 loose_ids.push(id);
+            } else if !self.edges.contains_key(&id) && self.definitions.contains_key(&id) {
+                defs.insert(id);
             } else {
                 bail!("{id} is not a group, component, placed component or face");
             }
@@ -771,6 +771,10 @@ impl Model {
             }
         }
         Ok((pieces, defs))
+    }
+
+    pub(crate) fn decimate_definitions(&self, ids: &[Id]) -> Result<BTreeSet<Id>> {
+        Ok(self.decimate_targets(ids, &mut Report::default())?.1)
     }
 
     /// Cut the selection's triangles to `target`, keeping its shape. `ids`: groups (with what is nested in them), faces,
@@ -828,36 +832,41 @@ impl Model {
             self.decimate_piece(group, &faces, ratio, report)?;
         }
         for d in defs {
-            if !done.insert(d) {
-                continue;
+            self.decimate_definition(d, ratio, dry_run, report, done)?;
+        }
+        Ok(())
+    }
+
+    fn decimate_definition(&mut self, d: Id, ratio: f64, dry_run: bool, report: &mut Report, done: &mut BTreeSet<Id>) -> Result<()> {
+        if !done.insert(d) {
+            return Ok(());
+        }
+        // the placements inside it point at definitions of this model: those go too
+        let inner_defs: Vec<Id> = {
+            let Some(def) = self.definitions.get(&d) else { bail!("{d} is not a group, component, placed component or face") };
+            def.model.instances.values().map(|i| i.def).collect()
+        };
+        if !dry_run {
+            let def = self.definitions.get_mut(&d).unwrap();
+            let inner = std::sync::Arc::make_mut(&mut def.model);
+            let all: Vec<Id> = inner.faces.keys().copied().collect();
+            let mut by: BTreeMap<Option<Id>, Vec<Id>> = BTreeMap::new();
+            for f in all {
+                by.entry(inner.faces[&f].group).or_default().push(f);
             }
-            // the placements inside it point at definitions of this model: those go too
-            let inner_defs: Vec<Id> = {
-                let def = &self.definitions[&d];
-                def.model.instances.values().map(|i| i.def).collect()
-            };
-            if !dry_run {
-                let def = self.definitions.get_mut(&d).unwrap();
-                let inner = std::sync::Arc::make_mut(&mut def.model);
-                let all: Vec<Id> = inner.faces.keys().copied().collect();
-                let mut by: BTreeMap<Option<Id>, Vec<Id>> = BTreeMap::new();
-                for f in all {
-                    by.entry(inner.faces[&f].group).or_default().push(f);
+            let before = report.pieces;
+            for (g, faces) in by {
+                if inner.locked_by(g).is_some() {
+                    continue;
                 }
-                let before = report.pieces;
-                for (g, faces) in by {
-                    if inner.locked_by(g).is_some() {
-                        continue;
-                    }
-                    inner.decimate_piece(g, &faces, ratio, report)?;
-                }
-                if report.pieces > before {
-                    report.definitions.push(d);
-                }
+                inner.decimate_piece(g, &faces, ratio, report)?;
             }
-            for dd in inner_defs {
-                self.decimate_into(&[dd], ratio, dry_run, report, done)?;
+            if report.pieces > before {
+                report.definitions.push(d);
             }
+        }
+        for dd in inner_defs {
+            self.decimate_definition(dd, ratio, dry_run, report, done)?;
         }
         Ok(())
     }

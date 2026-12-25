@@ -122,6 +122,21 @@ try {
   check(hostile.length >= 3 && hostile.every((a) => a.ok === false), "the host refuses a hand-made install, open and save", JSON.stringify(hostile));
   check((await faces(ana)) >= 6, "and the host's model is untouched");
 
+  // ---- a tool's window shows no live preview in a room (it would go to everybody's model, and a guest may not take it back)
+  for (const who of [ana, ben]) {
+    const before = (await faces(ana)) + (await faces(ben));
+    await who.p.mouse.move(700, 400);
+    await who.p.keyboard.press((await who.p.evaluate(() => /Mac/.test(navigator.userAgent))) ? 'Meta+a' : 'Control+a');
+    await wait(300);
+    await who.p.locator('[role=menubar] > .menubar-item > button[data-menu="tools"]').click();
+    await who.p.getByRole('menuitem', { name: /^Bend/ }).click();
+    await who.p.waitForSelector('.sheet.staged [data-field="preview-room"]');
+    await wait(1500);
+    check((await faces(ana)) + (await faces(ben)) === before, `Bend, open in a room, changes nobody's model (${before} faces in both)`);
+    await who.p.keyboard.press('Escape');
+    await who.p.waitForSelector('.sheet.staged', { state: 'detached' });
+  }
+
   // ---- the host leaves: the guests keep their copy
   const had = await faces(ben);
   await ana.p.getByTestId('group-leave').click();

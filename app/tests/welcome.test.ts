@@ -5,7 +5,7 @@ import { withRecent } from "../src/recentmenu";
 import { menusFor } from "../src/menumodel";
 import { describeNativeMenuBar } from "../src/nativemenumodel";
 import type { MenuAction } from "../src/menuactions";
-import { STARTS, welcomeAtStart } from "../src/welcome";
+import { STARTS, startsFor, startsInFeet, welcomeAtStart } from "../src/welcome";
 
 const store = () => {
   const m = new Map<string, string>();
@@ -102,4 +102,13 @@ it("offers each look in metric and in feet and inches", () => {
     expect(units).toContain("ft");
     expect(units.some((u) => u === "m" || u === "mm")).toBe(true);
   }
+});
+
+it("offers one start per look, in feet where buildings are measured in feet", () => {
+  expect(["en-US", "es-US", "en-GB", "de", ""].map((l) => startsInFeet(l))).toEqual([true, true, false, false, false]);
+  expect(startsFor("", true).map((s) => s.id)).toEqual(["simple-ft", "arch-ft", "vis-ft"]);
+  expect(startsFor("", false).map((s) => s.id)).toEqual(["simple-m", "arch-mm", "vis-m"]);
+  // units picked by hand win over both
+  expect(startsFor("cm", true).map((s) => s.units)).toEqual(["cm", "cm", "cm"]);
+  expect(startsFor("cm", false).map((s) => s.name)).toEqual(["Simple", "Architectural", "Visualization"]);
 });

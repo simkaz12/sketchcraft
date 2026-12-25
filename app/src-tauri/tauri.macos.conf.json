@@ -8,6 +8,33 @@
       "files": {
         "MacOS/photoscan": "bin/photoscan"
       }
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "sketchcraft"
+        ],
+        "name": "SketchCraft model",
+        "description": "SketchCraft model",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "layout"
+        ],
+        "name": "SketchUp LayOut document",
+        "description": "SketchUp LayOut document",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "skp"
+        ],
+        "name": "SketchUp model",
+        "description": "SketchUp model",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

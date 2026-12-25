@@ -45,6 +45,21 @@ const until = async (pred, ms = 3000) => {
   }
   return s;
 };
+// The engine's scene changes before the page has it: wait until the page holds the same corners and has drawn them, or a
+// click lands where the wall no longer is.
+const shown = async () => {
+  const sum = (s) => Array.from(s.positions).reduce((a, x) => a + Math.abs(x), 0);
+  const want = sum(await scene());
+  for (let t = 0; t < 5000; t += 100) {
+    const [got, drawn] = await p.evaluate(() => {
+      const s = window.__sketchcraftLive.current.scene;
+      return [Array.from(s.positions).reduce((a, x) => a + Math.abs(x), 0), window.__sketchcraft.current.drawn === (s.srev ?? null)];
+    });
+    if (drawn && Math.abs(got - want) < 0.01) return true;
+    await wait(100);
+  }
+  return false;
+};
 const near = (a, c, tol = 0.1) => Math.abs(a - c) <= tol;
 const xs = (s) => s.faces.flatMap((f) => f.outer.map((v) => v[0]));
 const ys = (s) => s.faces.flatMap((f) => f.outer.map((v) => v[1]));
@@ -183,6 +198,7 @@ check(near(grown, 7.2, 0.2), `and the walls it joins stretched to follow: the no
 await key('Control+z');
 const s2 = await until((s) => shape(s) === before);
 check(shape(s2) === before, 'one Undo puts the room back exactly');
+check(await shown(), 'in the view too');
 
 // ---- a typed distance ----------------------------------------------------------------------------------------------
 await tool('wallpull');
@@ -195,6 +211,7 @@ check(near(lo(xs(s3)), west0 - 1.2, 0.001), `a typed 1.2 then Enter pulls it exa
 check(near(thick(s3, lo(xs(s3)) + 0.1), t0, 0.001), 'with its thickness unchanged');
 await key('Control+z');
 check(shape(await until((s) => shape(s) === before)) === before, 'a single Undo takes the typed pull back too');
+check(await shown(), 'and the view shows it');
 
 // ---- Escape --------------------------------------------------------------------------------------------------------
 await tool('wallpull');
@@ -212,6 +229,7 @@ const s4 = await until((s) => lo(xs(s)) > west0 + 0.5);
 check(near(lo(xs(s4)), west0 + 1, 0.001), `a negative distance pushes the wall in and the room shrinks (x ${lo(xs(s4)).toFixed(3)})`);
 await key('Control+z');
 await until((s) => shape(s) === before);
+check(await shown(), 'Undo brings the room back in the view as well');
 
 // ---- a pull that cannot be done is refused, with a reason ----------------------------------------------------------
 await tool('wallpull');

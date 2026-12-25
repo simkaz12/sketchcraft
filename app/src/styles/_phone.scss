@@ -7,50 +7,29 @@
    sideways are in _workspaces.scss (the panels) and at the end of this file. */
 
 @include phone {
-  /* A dialog is the whole screen, a sheet to scroll, not a card floating on a dimmed page. Windows with their own
-     width and height (Plugins, Render, Settings) give those up here. */
+  /* A dialog comes up from the bottom, as tall as it needs, with its actions by the thumb. Windows with their own width
+     and height (Plugins, Render, Settings) give those up here. */
   .sheet-backdrop {
-    align-items: stretch;
+    align-items: end;
     justify-items: stretch;
   }
 
-  .sheet-backdrop .sheet:not(.welcome) {
+  .sheet-backdrop .sheet {
     width: 100%;
-    height: 100%;
-    max-height: none;
-    padding: 14px;
-    border-radius: 0;
-    box-shadow: none;
+    height: auto;
+    max-height: calc(100% - 28px);
+    padding: 18px 16px 16px;
+    border-radius: 22px 22px 0 0;
   }
 
-  .sheet-backdrop .sheet.welcome {
-    width: 100%;
-    height: 100%;
-    max-height: none;
-    border-radius: 0;
-    box-shadow: none;
-    overflow-y: auto;
-  }
-
-  /* the ✕ in the corner of every dialog (SheetClose): the sheet has no backdrop to tap and, on a phone, no Escape key.
-     It is drawn over the corner and stays there while the sheet scrolls; the first thing in the sheet (its title line)
-     leaves it room, so it takes none of a short screen's height. */
   .sheet-x {
-    position: sticky;
-    top: -14px;
-    z-index: 5;
-    display: flex;
-    justify-content: flex-end;
-    height: 0;
-    margin: -14px -14px 0;
+    margin: 0 -8px 0 0;
 
     &-btn {
       @include grid-center-box($tap);
+      margin-top: -8px;
       border-radius: 50%;
-      background: var(--panel, $white);
-      font-size: 20px;
-      line-height: 1;
-      color: var(--muted);
+      font-size: 19px;
     }
 
     + * {
@@ -58,14 +37,95 @@
     }
   }
 
+  .sheet-foot {
+    bottom: -16px;
+    margin: 14px -16px -16px;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+
+    .btn {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+
+    .btn.primary {
+      flex: 99 1 55%;
+    }
+  }
+
+  .sheet-backdrop .sheet.staged {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: auto;
+
+    // over the picture
+    > .sheet-x {
+      position: sticky;
+      top: 8px;
+      right: auto;
+      flex: none;
+      height: 0;
+      margin: 0 8px 0 0;
+
+      .sheet-x-btn {
+        margin-top: 0;
+        box-shadow: 0 2px 8px rgba(16, 15, 26, 0.25);
+      }
+    }
+  }
+
+  // the whole sheet scrolls here, and it has no padding of its own for the bar to reach over
+  .sheet.staged .sheet-foot {
+    bottom: 0;
+  }
+
+  .settings-cols {
+    display: block;
+  }
+
+  .settings-nav {
+    display: none;
+  }
+
+  .settings-panes {
+    height: auto;
+    overflow: visible;
+    padding: 0;
+  }
+
+  /* the parts table keeps its columns and moves sideways */
+  .cut-plan .cut-body {
+    overflow-x: auto;
+  }
+
+  .cut-plan .cut-lines {
+    min-width: 700px;
+  }
+
+  .lib-foot .btn.primary {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+
+  .sheet-hero,
+  .staged .render-view {
+    flex: none;
+    height: 200px;
+  }
+
+  .sheet-col {
+    flex: 1 0 auto;
+    overflow: visible;
+    padding: 18px 16px 16px;
+  }
+
+  .sheet.palette .sheet-x {
+    display: flex;
+  }
+
   /* the command search starts with its box, which is as wide as the sheet: it stops short of the ✕ */
   .sheet.palette .sheet-x + input {
     width: calc(100% - #{$tap});
-  }
-
-  .sheet.welcome .sheet-x {
-    top: 0;
-    margin: 0;
   }
 
   /* fields a finger can hit, and text big enough not to need zooming */
@@ -79,6 +139,7 @@
 
     .field {
       min-height: $tap - 4px;
+      margin-top: 6px;
     }
 
     input[type="checkbox"],
@@ -184,10 +245,6 @@
     width: auto;
   }
 
-  .panel-toggles button {
-    min-height: $tap - 4px;
-  }
-
   /* menus: one finger per row, no key hints (a phone has no keys), and never taller than the screen */
   .menubar-menu {
     .mi {
@@ -291,17 +348,6 @@
     @include size($tap);
   }
 
-  .app.dock-classic .views {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-
-    button {
-      flex: none;
-      min-height: $tap - 6px;
-    }
-  }
-
   /* the tool hint is for a computer's keys: on a phone it keeps its words and gives the view back its room */
   .coach {
     max-width: calc(100% - 28px);
@@ -398,7 +444,7 @@
   }
 }
 
-/* upright, a panel is half the screen: the channel names give the number boxes more of it, and the selected Outliner
+/* upright, the selected Outliner
    row puts its eye and lock on a line of their own under the name (beside it they would squeeze the name out) */
 @include phone-portrait {
   .panel .orow.on {
@@ -434,9 +480,6 @@
     height: $tap-row - 6px;
   }
 
-  .panel .cb-row {
-    grid-template-columns: 68px minmax(0, 1fr);
-  }
 }
 
 /* the Layout workspace: its tools and zoom buttons under a finger (the tool column scrolls when it is taller than the view) */
@@ -500,25 +543,75 @@
    measurement (the Value box) wants the view, so the panels step aside; a channel or a rename wants its panel, so the view
    gives up most of its room. (The window is resized for the keyboard, see MainActivity.kt.) */
 @include phone-portrait {
-  .app:has(.measure input:focus) {
-    grid-template-rows: auto minmax(0, 1fr);
-
-    .panel {
-      display: none;
+  /* (the height, because a box keeps the focus when the keyboard is put away: the tools must come back then) */
+  @media (max-height: 560px) {
+    .app:has(.measure input:focus) {
+      .panel,
+      .ph-dock-wrap,
+      .ph-view {
+        display: none;
+      }
     }
-  }
 
-  .app:has(.panel input:focus) {
-    grid-template-rows: auto minmax(0, 1fr) minmax(0, 4fr);
+    .app.phone-ui.panels-right:has(.panel input:focus) {
+      > .panel.left.ph-drawer {
+        height: 72vh;
+      }
 
-    .panel-toggles,
-    .measure {
-      display: none;
+      > .ph-dock-wrap,
+      .ph-view,
+      .measure {
+        display: none;
+      }
     }
   }
 }
 
 /* ---------- sideways: a short screen ---------- */
+
+/* sideways, a window's picture stands beside the choices again: the screen has the width, not the height */
+@include phone-landscape {
+  .sheet-backdrop .sheet.staged {
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: calc(100% - 12px);
+    max-height: none;
+    overflow: hidden;
+
+    > .sheet-x {
+      position: absolute;
+      top: 8px;
+      right: 0;
+    }
+  }
+
+  .sheet.staged .sheet-hero,
+  .staged .render-view {
+    height: auto;
+  }
+
+  .sheet.staged .sheet-col {
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .sheet.staged .sheet-foot {
+    bottom: -16px;
+  }
+
+  .sheet.staged.welcome .welcome-head {
+    padding-right: 48px;
+  }
+
+  .sheet.staged.welcome .welcome-again {
+    flex: 1;
+  }
+
+  .sheet.staged.welcome .sheet-foot .btn.primary {
+    flex: 0 0 auto;
+  }
+}
 
 @include phone-landscape {
   .topbar {
@@ -531,12 +624,6 @@
       order: 0;
       margin: 0 8px;
     }
-  }
-
-  /* the quick-action strip and the hint card would take a quarter of what is left of the height */
-  .app.dock-classic .ws-strip,
-  .coach {
-    display: none;
   }
 
   /* the Animate time slider is taller than the sideways screen has room for (it left the 3D view nothing): it takes a share
@@ -552,10 +639,12 @@
 /* the finger looks by dragging anywhere on the view (session.ts); the pad and the buttons are the keys. The keys'
    words (W A S D ...) and R's give way to them. */
 @include touch {
-  /* the hint card, the Objects / Properties switches and the Value box are for building, and sat under the pad */
+  /* the hint card, the tools, the view buttons and the Value box are for building, and sat under the pad */
   .app:has(.play-overlay) {
     .coach,
-    .panel-toggles,
+    .ph-dock-wrap,
+    .ph-view,
+    .ph-peek,
     .measure {
       display: none;
     }
@@ -647,20 +736,13 @@
 @include phone-landscape {
   @media (max-height: 220px) {
     .topbar,
-    .stage .toolbar,
-    .app.dock-classic .views,
-    .app.dock-classic .ws-strip {
+    .ph-dock-wrap,
+    .ph-view {
       display: none;
     }
 
-    /* the two panels share one column: the one with the field being typed into gets all of it */
-    .app:has(.panel.right input:focus) .panel.left,
-    .app:has(.panel.left input:focus) .panel.right {
-      display: none;
-    }
-
-    .app:has(.panel input:focus) .panel {
-      grid-row: 2 / -1;
+    .app.phone-ui {
+      --ph-bar: 0px;
     }
   }
 }

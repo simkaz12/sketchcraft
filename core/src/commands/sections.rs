@@ -68,12 +68,13 @@ pub fn cut_answer(cut: &crate::section::Cut, drafting: &crate::drafting::Draftin
     let mut shaded: std::collections::BTreeMap<String, (Value, Vec<f64>)> = Default::default();
     let mut budget = SCREEN_HATCH_SEGMENTS;
     let tri_list = |tris: Vec<[DVec3; 3]>, to: &mut Vec<f64>| to.extend(tris.iter().flat_map(|t| t.iter().flat_map(|p| [p.x, p.y, p.z])));
+    let mut fills = crate::geom::FillBudget::default();
     for r in &cut.regions {
         let (o, h, tag) = (&r.outer, &r.holes, r.tag.as_deref());
         let style = tag.and_then(|t| drafting.tag_style(t));
         // (a fill with very many corners takes a while: a command's time limit is looked at between them)
         crate::deadline::poll();
-        let tris = crate::geom::triangulate(o, h, cut.n);
+        let tris = crate::geom::fill(o, h, cut.n, &mut fills);
         if let (Some(t), Some(st)) = (tag, style) {
             if st.cut.outline_mm > 0.0 || crate::draft::ir::parse_hex(&st.color).is_some() {
                 let pen = crate::draft::ir::Pens::new(false).for_cut(drafting, tag);

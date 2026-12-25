@@ -68,6 +68,15 @@
   }
 }
 
+.model-transform .longest-label {
+  max-width: 4.5em;
+  line-height: 1.15;
+}
+
+.model-transform .channel.longest {
+  grid-column: 2 / -1;
+}
+
 .model-transform .flip-red {
   color: #d04a4a;
 }

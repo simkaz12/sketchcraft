@@ -1,6 +1,5 @@
 // Environments (a sky and a place for the model) and the starter templates.
 import { type Scene } from "./engine";
-import { Icons } from "./icons";
 import { EXAMPLES, type ExampleData, STARTER_KEYS, TEMPLATES } from "./templates";
 import { useLocale } from "./locale";
 import { type Run } from "./panelkit";
@@ -70,8 +69,8 @@ function TemplateTiles({ onTemplate }: { onTemplate: (lines: string[]) => void }
     <div className="tiles">
       {TEMPLATES.map((t) => (
         <button key={t.name} className="tile" onClick={() => onTemplate(t.lines)} title={tl(`${STARTER_KEYS[t.name]}.about`)}>
-          <span className="tile-art" style={{ background: t.tint }}>
-            <Icons.cube />
+          <span className="tile-art thumb-art">
+            <img className="thumb" src={t.thumb} alt="" />
           </span>
           <span>{tl(STARTER_KEYS[t.name])}</span>
         </button>

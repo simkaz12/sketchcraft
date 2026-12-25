@@ -143,9 +143,6 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
       <div className="sheet-head">
         <b>{t("keys.title")}</b>
         <span className="muted">{t("keys.hint")}</span>
-        <button className="btn small ghost" onClick={onClose}>
-          {t("cut.close")}
-        </button>
       </div>
       <div className="key-bar">
         <div className="seg" role="group" aria-label={t("keys.presetAria")}>

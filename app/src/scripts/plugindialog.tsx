@@ -5,7 +5,7 @@ import { exec } from "../engine";
 import { pickSave } from "../files";
 import { useLocale } from "../locale";
 import { cleanLabel } from "../pluginclean";
-import { Sheet, SheetHead } from "../sheet";
+import { Sheet, SheetFoot, SheetHead } from "../sheet";
 import type { Script } from "./run";
 import { editScript, lastAuthor } from "./store";
 import { nextVersion, pluginFiles, VERSION, type About } from "./toplugin";
@@ -88,14 +88,14 @@ export function PluginDialog({ script, failed, reload, onClose, onToast }: { scr
       {script.lang === "ruby" && script.object && <p className="muted">{t("scripts.plugRuby")}</p>}
       <p className="muted">{t("scripts.plugShare")}</p>
       {bad && <p className="sp-bad" role="alert" data-testid="plug-error">{bad}</p>}
-      <div className="sheet-actions">
-        <button className="btn" disabled={busy || !ready} data-testid="plug-zip" onClick={() => void save()}>
+      <SheetFoot>
+        <button className="btn ghost" disabled={busy || !ready} data-testid="plug-zip" onClick={() => void save()}>
           {t("scripts.plugZip")}
         </button>
         <button className="btn primary" disabled={busy || !ready} data-testid="plug-install" onClick={() => void install()}>
           {t("scripts.plugInstall")}
         </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

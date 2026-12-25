@@ -194,7 +194,9 @@ impl Model {
             }
             // nesting depth decides outline (even) or hole (odd)
             let flat: Vec<Vec<DVec2>> = loops.iter().map(|l| l.iter().map(|p| DVec2::new(p.dot(u), p.dot(v))).collect()).collect();
-            let inside = |i: usize, j: usize| geom::inside(flat[i][0], &flat[j]) || geom::inside((flat[i][0] + flat[i][1]) / 2.0, &flat[j]);
+            // (a loop is only inside a bigger one: a beam with one corner in a post it crosses is no hole in the post, #942)
+            let size: Vec<f64> = loops.iter().map(|l| geom::area(l)).collect();
+            let inside = |i: usize, j: usize| size[i] < size[j] && (geom::inside(flat[i][0], &flat[j]) || geom::inside((flat[i][0] + flat[i][1]) / 2.0, &flat[j]));
             let depth: Vec<usize> = (0..loops.len()).map(|i| (0..loops.len()).filter(|&j| j != i && inside(i, j)).count()).collect();
             let mut outs: Vec<(usize, Vec<DVec3>, Vec<Vec<DVec3>>)> = Vec::new();
             for i in (0..loops.len()).filter(|i| depth[*i] % 2 == 0) {

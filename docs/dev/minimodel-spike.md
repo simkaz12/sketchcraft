@@ -1,5 +1,9 @@
 # minimodel spike: plain English to SketchCraft commands, on the device
 
+> **Stopped on 2026-12-24.** SketchCraft no longer has a model of its own. The AI panel runs the agent a person already
+> uses ([Bring your own AI](ai-recipes.md)). This page is kept as the record of what was tried; `tools/minimodel` stays
+> because the Warehouse's checks use its command table and engine session.
+
 Status: spike finished (prompting and evaluation only, no training). The owner said GO and approved a training phase
 on the GPU box (pc-11), so this report ends with a [Phase 2 plan](#phase-2-plan) instead of a go/no-go. The first
 part of Phase 2, the [verified training-data generator](#a-a-verified-synthetic-dataset), is built.

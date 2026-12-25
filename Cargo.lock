@@ -3930,7 +3930,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "sketchcraft-app"
-version = "0.3.24"
+version = "0.3.27"
 dependencies = [
  "base64 0.22.1",
  "hidapi",
@@ -3953,7 +3953,7 @@ dependencies = [
 
 [[package]]
 name = "sketchcraft-core"
-version = "0.3.24"
+version = "0.3.27"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3982,14 +3982,14 @@ dependencies = [
 
 [[package]]
 name = "sketchcraft-viewmath"
-version = "0.3.24"
+version = "0.3.27"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "sketchcraft-web"
-version = "0.3.24"
+version = "0.3.27"
 dependencies = [
  "serde_json",
  "sketchcraft-core",

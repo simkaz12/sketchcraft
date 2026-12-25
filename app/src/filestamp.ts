@@ -215,3 +215,34 @@ export async function autosaveFile(doc: DocFile, gen: number, save: (cmd: Record
   if (out.kind === "missing") return hold("autosave.heldMissing");
   return hold("autosave.heldFailed", out.error);
 }
+
+type FileRun = (cmd: Record<string, unknown>) => Promise<{ ok: boolean; rev?: unknown }>;
+/** what `DocFile.detach` answers */
+type Swap = { latest: () => boolean; undo: () => void };
+
+/** An import that opens a file as a new model (`new`, then the import) failed: the model that was in the window comes back
+ *  (the engine's `new` is one undo step) with its file and stamp, as when a LayOut document fails. Nothing is done when
+ *  another open has taken the window since, or when `rev` is given and the model has moved on from it. */
+export async function giveBackModel(run: FileRun, swap: Swap, rev?: number): Promise<boolean> {
+  if (!swap.latest()) return false;
+  // `rev`: the model's revision as `new` left it (a failed import makes no step). The undo is refused when a step of somebody else landed since
+  // (it would take that one back, not the `new`), and the model stays as it is.
+  const r = await run(typeof rev === "number" && rev >= 0 ? { cmd: "undo", if_rev: rev } : { cmd: "undo" });
+  if (!r.ok) return false;
+  swap.undo();
+  return true;
+}
+
+/** An import that opens a file as a new model starts with this: an empty model in place of the one in the window. null when
+ *  that did not work (the window keeps what it had). `failed` gives the old model back (see `giveBackModel`): only while the
+ *  model is still as `new` itself left it, by that answer's own revision. Asking for the revision later would count a step
+ *  that landed during the import as ours, and take back that step while the old file's name went onto what is left. */
+export async function startEmpty(run: FileRun, swap: Swap): Promise<{ failed: () => Promise<boolean> } | null> {
+  const made = await run({ cmd: "new" });
+  if (!made.ok) {
+    swap.undo();
+    return null;
+  }
+  const rev = typeof made.rev === "number" ? made.rev : undefined;
+  return { failed: () => giveBackModel(run, swap, rev) };
+}

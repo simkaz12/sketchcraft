@@ -86,6 +86,65 @@ if anim:
     key_animation(scene.frame_start, scene.frame_end)
     scene.frame_set(scene.frame_start)
 
+# ---- the section cut: what is behind the plane is see-through, and the cut surfaces are filled ------------------------
+# It is done in the materials, not the shapes, so a video's moving parts are cut where they are at every frame, and the
+# cut can be moved or removed in the saved scene (the "Section cut" nodes).
+def add_cut(cut):
+    origin, keep = Vector(cut["origin"]), Vector(cut["keep"])
+    bare = None
+    for ob in scene.objects:
+        if ob.type == "MESH":
+            if not ob.data.materials:
+                ob.data.materials.append(None)
+            for slot in ob.material_slots:
+                if slot.material is None:
+                    if bare is None:
+                        bare = bpy.data.materials.new("Default")
+                        bare.use_nodes = True
+                    slot.material = bare
+    for mat in bpy.data.materials:
+        mat.use_nodes = True
+        mn, ml = mat.node_tree.nodes, mat.node_tree.links
+        out = next((n for n in mn if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+        if out is None or not out.inputs["Surface"].is_linked:
+            continue
+        surface = out.inputs["Surface"].links[0].from_socket
+        place = mn.new("ShaderNodeNewGeometry")
+        side = mn.new("ShaderNodeVectorMath")
+        side.operation = "DOT_PRODUCT"
+        side.inputs[1].default_value = keep
+        kept = mn.new("ShaderNodeMath")
+        kept.operation = "GREATER_THAN"
+        kept.inputs[1].default_value = origin.dot(keep) - 1e-5
+        gone = mn.new("ShaderNodeBsdfTransparent")
+        mix = mn.new("ShaderNodeMixShader")
+        mix.label = kept.label = "Section cut"
+        ml.new(place.outputs["Position"], side.inputs[0])
+        ml.new(side.outputs["Value"], kept.inputs[0])
+        ml.new(kept.outputs["Value"], mix.inputs[0])
+        ml.new(gone.outputs["BSDF"], mix.inputs[1])
+        ml.new(surface, mix.inputs[2])
+        ml.new(mix.outputs["Shader"], out.inputs["Surface"])
+    # (each see-through layer in front of the cut counts as one)
+    scene.cycles.transparent_max_bounces = 256
+
+
+if cfg.get("cut"):
+    add_cut(cfg["cut"])
+    for i, cap in enumerate(cfg.get("caps") or []):
+        mesh = bpy.data.meshes.new("Section fill")
+        verts = [p for t in cap["tris"] for p in t]
+        mesh.from_pydata(verts, [], [(k, k + 1, k + 2) for k in range(0, len(verts), 3)])
+        fill = bpy.data.materials.new("Section fill")
+        fill.use_nodes = True
+        p = fill.node_tree.nodes["Principled BSDF"]
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in cap["color"]]
+        p.inputs["Base Color"].default_value = (*linear, 1.0)
+        p.inputs["Roughness"].default_value = 1.0
+        mesh.materials.append(fill)
+        scene.collection.objects.link(bpy.data.objects.new("Section fill", mesh))
+    say("section cut")
+
 # ---- the camera: where SketchCraft's view is ----------------------------------------------------------------------
 eye, target = Vector(cfg["eye"]), Vector(cfg["target"])
 cam_data = bpy.data.cameras.new("SketchCraft view")
@@ -151,7 +210,9 @@ if hdri:
     links.new(coords.outputs["Generated"], mapping.inputs["Vector"])
     links.new(mapping.outputs["Vector"], env.inputs["Vector"])
     links.new(env.outputs["Color"], background.inputs["Color"])
-    background.inputs["Strength"].default_value = float(hdri.get("strength", 1.0))  # (the sky strength is for the made-up sky)
+    # Keep the HDRI at its own strength after sunset. Artificial lighting turns off both outdoor sources.
+    lamps_only = cfg.get("sun_strength") == 0 and cfg.get("sky_strength") == 0
+    background.inputs["Strength"].default_value = 0.0 if lamps_only else float(hdri.get("strength", 1.0))
     if cfg.get("background"):
         # a plain backdrop where the camera sees the sky, the picture still lights the model
         light = nodes.new("ShaderNodeLightPath")

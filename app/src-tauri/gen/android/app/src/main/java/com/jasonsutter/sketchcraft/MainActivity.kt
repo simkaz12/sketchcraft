@@ -3,6 +3,7 @@ package com.jasonsutter.sketchcraft
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,5 +32,15 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     webView.settings.useWideViewPort = true
     webView.settings.loadWithOverviewMode = false
+    // Back closes what is open on the page, one thing at a time (app/src/backkey.ts). With nothing left to close the app
+    // goes to the background with the model as it was: letting Android end the activity closed the model, and crashed on the
+    // way out. Added after the framework's own Back, so this one is asked first.
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        webView.evaluateJavascript("!!(window.sketchcraftBack && window.sketchcraftBack())") { closed ->
+          if (closed != "true") moveTaskToBack(true)
+        }
+      }
+    })
   }
 }

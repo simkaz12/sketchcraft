@@ -1,7 +1,7 @@
 // Smaller dialogs: drawing sheets and the model's location.
 import { useEffect, useRef, useState } from "react";
 import { exec, type Scene } from "./engine";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
 
 /**
@@ -140,19 +140,19 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
           <input className="num" aria-label={t("dialog.scaleOf").replace("{name}", () => String(label(n)))} aria-describedby="sheet-scale-hint" style={{ width: 70 }} placeholder={t("dialog.fit")} value={picked[n]?.scale ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [n]: { ...p[n], scale: e.target.value } }))} />
         </div>
       ))}
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" onClick={make}>
-          {t("dialog.makePdf")}
-        </button>
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("dialog.cancel")}
         </button>
         {onLayout && (
-          <button className="btn small ghost" onClick={onLayout} title={t("dialog.openLayoutTip")}>
+          <button className="btn ghost" onClick={onLayout} title={t("dialog.openLayoutTip")}>
             {t("dialog.openLayout")}
           </button>
         )}
-      </div>
+        <button className="btn primary" onClick={make}>
+          {t("dialog.makePdf")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }
@@ -251,14 +251,14 @@ export function LocationDialog({ onAdd, onSet, onClose, current }: { onAdd: (p: 
           <p className="muted small">{t("dialog.terrainHelp")}</p>
         </>
       )}
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" onClick={confirm} disabled={!valid}>
-          {terrain ? t("dialog.terrainAdd") : t("dialog.setLoc")}
-        </button>
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("dialog.cancel")}
         </button>
-      </div>
+        <button className="btn primary" onClick={confirm} disabled={!valid}>
+          {terrain ? t("dialog.terrainAdd") : t("dialog.setLoc")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

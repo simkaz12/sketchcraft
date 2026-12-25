@@ -25,7 +25,7 @@ the next time you open the Plugins menu, and in Shift+S.
 Only two plugins ship inside the app: **Cut list** and **Map region**. Every other plugin is a
 download: **File › Plugins ▸ Get more plugins…** (also in Manage plugins… and Shift+S) opens the
 library at <https://trysketchcraft.com/plugins/>, and **Manage plugins… › Install from file…** installs
-the `.zip` you downloaded. Trace a GIF, Shelf unit, Stud wall, Copy along a path, Animation timeline, Scatter, Cabinets, Quantities, Play mode, Blueprint trace, Edges to tubes, Unfold to flat and Selection filters are downloads; their source stays in
+the `.zip` you downloaded. Trace a GIF, Shelf unit, Stud wall, Copy along a path, Animation timeline, Scatter, Cabinets, Quantities, Play mode, Blueprint trace, Edges to tubes, Unfold to flat, Selection filters, Deck builder, Fences and gates, Furniture, Trees and plants, Tile and paving patterns, Panels and lattices, Gears, Finger-joint boxes, and Bolts, nuts and washers are downloads; their source stays in
 `core/plugins/`, and the website zips it from there (everything in the folder at the top of the zip).
 
 ```json

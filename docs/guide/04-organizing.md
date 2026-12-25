@@ -17,7 +17,8 @@ select several and right-click › **Make group**.
 ## Components
 
 A component is a group that's reused: edit one, and every copy changes. Select
-and right-click › **Make component…** (or press **G**). Doors, windows, trees, cars and people
+and right-click › **Make component…** (or press **G**). The selection can be faces, groups, other components or a mix:
+a desk can be a component made of leg, frame and top components. Doors, windows, trees, cars and people
 in the **Library** are components.
 
 ![A chess board: one square, made a component and copied](../demos/chess-board.gif)
@@ -28,11 +29,41 @@ apart. Build the part beside the model, not on it: a part drawn on another surfa
 joins that surface, and picking it then takes the whole board. The Learn lesson
 **Copies that line up: a chess board** walks through it.
 
+Double-click a component to open it. A component inside it (a leg in a desk) opens the same way, and an edit there
+changes every copy of that leg. Inside an open component, click, Shift-click and box-select its parts to move, hide,
+delete or explode them. **Esc** or a click outside steps out one level. Placing something from the **Library** while a
+component is open puts it inside that component, except the component itself or anything that holds it.
+
 - **Cuts an opening where placed**: doors and windows cut their hole in the wall
   you place them on.
 - **Always faces the camera**: flat figures (people, trees) turn to face you.
 - **Component Options**: components with attributes (sizes, formulas) can be
   changed from the right panel, like SketchUp's Dynamic Components.
+
+### Replace selected and Make unique
+
+To swap components, select the placements, right-click another one in the **Library** (one already in the model, a
+saved part or a built-in) and choose **Replace selected**. The new part is lined up by its shape, according to
+what you're swapping:
+
+- A **door or window** stays against the wall and keeps its head height, so a window swapped for a door reaches down
+  to the floor. It never goes below the foot of the wall: a door swapped in for a low window stands on the floor, with
+  its head higher than the window's was.
+- A part whose nearest container is a **component** keeps the middle of its top where it was, so a swapped table leg
+  stays flush under the tabletop.
+- A part **on its own in the model or in a group** (furniture, appliances, people) keeps the middle of its bottom where
+  it was, so it stays on the floor.
+
+For a plinth or a seat inside a component, choose **Replace selected, keep bottom** instead. It keeps the middle of
+the bottom wherever the part is. It is the part's own bottom: on a part lying on its side, that is not its lowest
+point.
+
+This works wherever each part's own zero point is. Each placement keeps its turn and scale, group and tag. It keeps
+a name you gave it, and of its Component Options only the material. Dimensions attached to it come loose. The old component stays in the model until you purge it.
+
+Changing a part inside an open component changes it everywhere that component is used. To give one copy its own
+parts, choose **Make unique** first. With several placements selected, Make unique gives them one new component to
+share, one for each component among them; a component whose every copy is selected stays as it is.
 
 ## Tags
 

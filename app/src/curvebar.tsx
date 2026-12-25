@@ -34,6 +34,9 @@ export function CurveBar({ ui, ed, onDone }: { ui: CurveUi; ed: CurveEditor; onD
         <button onClick={() => void ed.remove()} disabled={ui.selected === null || ui.points <= ed.least} data-testid="curve-remove">
           {t("curve.remove")} <kbd>⌫</kbd>
         </button>
+        <button onClick={() => void ed.turnCorner()} disabled={ui.corner === null} title={t("curve.cornerTip")} data-testid="curve-corner">
+          {t(ui.corner ? "curve.smooth" : "curve.corner")}
+        </button>
         <span className="sep" />
         <label className="strip-select" title={t("curve.piecesTip")}>
           <span className="lbl">{t("curve.pieces")}</span>

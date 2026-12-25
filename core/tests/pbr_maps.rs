@@ -375,3 +375,20 @@ fn an_oversized_hdri_in_a_file_is_dropped_on_opening() {
     }
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn saved_views_share_the_sky_image_but_keep_their_own_lighting() {
+    let mut e = slab_with_bricks();
+    run(&mut e, json!({"cmd":"hdri","data":sky_file(),"rotation":90.0,"strength":4.0}));
+    let hdri = sketchcraft::scene::build(&e.model, None)["hdri"].clone();
+    let render = json!({"hdri":hdri,"quality":"good","settings":{"ev":-2.0}});
+    run(&mut e, json!({"cmd":"save_view","name":"Moon","eye":[2,3,4],"target":[0,0,0],"fov":39,"style":{"render":render}}));
+    e.model = serde_json::from_str(&serde_json::to_string(&e.model).unwrap()).unwrap();
+    run(&mut e, json!({"cmd":"hdri","rotation":0.0,"strength":1.0}));
+    let scene = run(&mut e, json!({"cmd":"show_view","name":"Moon"}));
+    assert_eq!(scene["style"]["render"], render);
+    assert_eq!(sketchcraft::scene::build(&e.model, None)["hdri"], hdri);
+    e.model.views[0].style = Some(json!({"render":{"hdri":{"id":"another picture","strength":9.0}}}));
+    run(&mut e, json!({"cmd":"show_view","name":"Moon"}));
+    assert_eq!(e.model.hdri.unwrap().strength, 4.0);
+}

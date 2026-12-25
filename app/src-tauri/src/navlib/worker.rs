@@ -22,7 +22,7 @@ pub const FOCUS_VAR: &str = "SKETCHCRAFT_NAVLIB_FOCUS";
 pub struct Modes {
     /// the library calls back from its own threads instead of through this thread's messages
     pub multi_threaded: bool,
-    /// `active` is written once at connect and not released on a focus change
+    /// `active` and `focus` are written once at connect and not released on a focus change
     pub hold_active: bool,
 }
 
@@ -62,9 +62,19 @@ struct Connection<'a, A: NavlibApi> {
     hold_active: bool,
 }
 
+impl<A: NavlibApi> Connection<'_, A> {
+    fn claim(&self, claimed: bool) {
+        for name in [c"active", c"focus"] {
+            let code = self.api.write(self.handle, name, &Value::boolean(claimed));
+            let name = name.to_string_lossy();
+            eprintln!("sketchcraft: 3D mouse {name}={claimed} returned {code}");
+        }
+    }
+}
+
 impl<A: NavlibApi> Drop for Connection<'_, A> {
     fn drop(&mut self) {
-        self.api.write(self.handle, c"active", &Value::boolean(false));
+        self.claim(false);
         self.api.close(self.handle);
     }
 }
@@ -89,7 +99,7 @@ pub fn serve<A: NavlibApi>(api: &A, mirror: &Mutex<Mirror>, modes: Modes, host: 
     };
     eprintln!("sketchcraft: 3D mouse connected through 3DxWare ({})", modes.describe());
     if modes.hold_active {
-        api.write(handle, c"active", &Value::boolean(true));
+        connection.claim(true);
     }
     api.write(handle, c"pivot.user", &Value::boolean(true));
 
@@ -114,7 +124,7 @@ impl<A: NavlibApi> Connection<'_, A> {
         let outbox = locked(mirror).take();
 
         if let Some(focused) = outbox.focus.filter(|_| !self.hold_active) {
-            self.api.write(self.handle, c"active", &Value::boolean(focused));
+            self.claim(focused);
         }
         if let Some(commands) = outbox.commands {
             let tree = CommandTree::new(COMMAND_SET, &commands);
@@ -148,6 +158,7 @@ mod tests {
         accessors: RefCell<Vec<Accessor>>,
         writes: RefCell<Vec<(String, i32)>>,
         active: RefCell<Vec<bool>>,
+        focus: RefCell<Vec<bool>>,
         multi_threaded: RefCell<u8>,
         closed: RefCell<bool>,
         /// when set, every write checks that this mirror is not locked
@@ -182,7 +193,12 @@ mod tests {
                 self.pivot_positions.borrow_mut().push([n[0], n[1], n[2]]);
             }
             if name == c"active" {
+                assert_eq!(value.kind, BOOL);
                 self.active.borrow_mut().push(unsafe { value.data.b } != 0);
+            }
+            if name == c"focus" {
+                assert_eq!(value.kind, BOOL);
+                self.focus.borrow_mut().push(unsafe { value.data.b } != 0);
             }
             self.writes
                 .borrow_mut()
@@ -351,12 +367,32 @@ mod tests {
             [
                 "pivot.user",
                 "active",
+                "focus",
                 "commands.tree",
                 "commands.activeSet",
                 "active",
-                "active"
+                "focus",
+                "active",
+                "focus"
             ]
         );
+    }
+
+    #[test]
+    fn active_and_focus_follow_the_window_and_are_released_on_close() {
+        let mirror = Mutex::new(Mirror::new());
+        let fake = Fake::default();
+        let shared = &mirror;
+        let steps: Vec<Step> = vec![
+            Box::new(move |_| locked(shared).set_focus(false)),
+            Box::new(move |_| locked(shared).set_focus(true)),
+        ];
+        let mut host = Script::new(&fake, steps);
+
+        serve(&fake, &mirror, Modes::default(), &mut host);
+
+        assert_eq!(*fake.active.borrow(), [true, false, true, false]);
+        assert_eq!(*fake.focus.borrow(), [true, false, true, false]);
     }
 
     #[test]
@@ -487,6 +523,7 @@ mod tests {
 
         assert_eq!(*fake.multi_threaded.borrow(), 1);
         assert_eq!(*fake.active.borrow(), [true, false], "held until the connection closes");
+        assert_eq!(*fake.focus.borrow(), [true, false], "held until the connection closes");
     }
 
     #[test]

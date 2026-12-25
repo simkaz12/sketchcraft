@@ -80,6 +80,12 @@ pub struct Issue {
     pub extra: Extra,
 }
 
+/// In a sheet's `extra`: the page brings its own border and title block, so none are drawn (an imported LayOut page).
+pub const PLAIN_SHEET: &str = "plain";
+/// In a viewport's `extra`: what it shows is a flat page of artwork (an imported LayOut page), seen straight down. Its
+/// fills and pictures are drawn under the lines, in the order they were made, with no frame, caption or scale bar.
+pub const PAGE_ART: &str = "page_art";
+
 /// A drawing sheet: a page record. What is drawn on it is in `Model::sheet_items` (items name their sheet).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

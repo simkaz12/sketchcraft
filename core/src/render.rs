@@ -43,7 +43,7 @@ pub struct RenderOpts {
     /// white lines on blueprint blue (faces drawn in the background color)
     pub blueprint: bool,
     /// a section: [origin x,y,z, direction x,y,z]; only what's on the
-    /// direction's side of the plane through origin is drawn
+    /// direction's side of the plane through origin is drawn. The photoreal and Blender renders and videos take it too
     pub clip: Option<[f64; 6]>,
 }
 
@@ -489,7 +489,7 @@ fn draw_annotations(cv: &mut Canvas, model: &Model) {
 }
 
 /// The part of a triangle on `d`'s side of the plane through `o`.
-fn clip_plane(tri: &[DVec3; 3], o: DVec3, d: DVec3) -> Vec<DVec3> {
+pub(crate) fn clip_plane(tri: &[DVec3; 3], o: DVec3, d: DVec3) -> Vec<DVec3> {
     let mut out = Vec::with_capacity(4);
     for i in 0..3 {
         let (a, b) = (tri[i], tri[(i + 1) % 3]);
@@ -624,7 +624,16 @@ pub fn render(model: &Model, opts: &RenderOpts) -> RgbImage {
     let clip = opts.clip.map(|c| (DVec3::new(c[0], c[1], c[2]), DVec3::new(c[3], c[4], c[5]).normalize_or_zero()));
     // textured faces show their images (not in blueprint or paper drawings)
     let images = if opts.blueprint || opts.paper { None } else { Some(crate::texmap::Images::load(model)) };
-    for f in model.world_faces() {
+    let faces = model.world_faces();
+    // the cut surfaces, filled as the 3D view fills them (pale on a blueprint, as its drawings are)
+    if let Some(cut) = crate::cutaway::plane(opts.clip) {
+        for cap in crate::cutaway::caps(model, &faces, cut) {
+            for tri in cap.tris {
+                cv.triangle(tri, if opts.blueprint { BLUEPRINT_INK } else { cap.color });
+            }
+        }
+    }
+    for f in faces {
         crate::deadline::poll();
         let n = f.normal;
         let front = (eye - geom::centroid(&f.outer)).dot(n) >= 0.0;

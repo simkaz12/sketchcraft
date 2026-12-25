@@ -51,7 +51,13 @@ export function AxisGizmo({
       const h = host.getBoundingClientRect();
       const v = views?.getBoundingClientRect();
       // a bar along the bottom of the model (the Vertical layout) is not above the gizmo
-      const floats = !!v && v.bottom > h.top && v.top < h.top + h.height / 2;
+      // (on a phone or a tablet it is a card opened by a button, which nothing makes room for)
+      const floats = !host.closest(".phone-ui, .tablet-ui") && !!v && v.bottom > h.top && v.top < h.top + h.height / 2;
+      // how far the model view is from the stage's own edges, for what floats over its corners (styles/_phone-ui.scss)
+      const stage = host.parentElement!;
+      const s = stage.getBoundingClientRect();
+      stage.style.setProperty("--view-top", `${Math.round(h.top - s.top)}px`);
+      stage.style.setProperty("--view-bottom", `${Math.round(s.bottom - h.bottom)}px`);
       host.style.setProperty("--below-views", `${Math.round(floats ? Math.max(10, v!.bottom - h.top + 8) : 10)}px`);
     };
     place();

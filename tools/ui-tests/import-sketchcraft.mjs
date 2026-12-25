@@ -79,6 +79,25 @@ await story('File > Import with the same file does the same', async () => {
   check((await importedNames()).join() === 'Side Table', `the menu import placed it (${await importedNames()})`);
 });
 
+await story('dropping a SketchUp file brings it into the open model, and one Undo takes it away', async () => {
+  await startingModel();
+  const before = await scene();
+  const skp = fs.readFileSync(new URL('../../core/tests/skp_corpus/v22-soft-block.skp', import.meta.url)).toString('base64');
+  await p.evaluate((b64) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'Soft Block.SKP'));
+    document.querySelector('.viewport canvas').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, skp);
+  const count = (s) => s.faces.length + (s.groups ?? []).length + (s.instances ?? []).length;
+  const s = await until((s) => count(s) > count(before), 8000);
+  check(count(s) > count(before), `it came in (${count(before)} -> ${count(s)} faces, groups and components)`);
+  check((await p.getByText(/Imported Soft Block\.SKP/).count()) > 0, 'and says so');
+  check(before.faces.every((f) => s.faces.some((g) => g.id === f.id)), 'the open model is still there');
+  await X({ cmd: 'undo' });
+  const u = await until((s) => count(s) === count(before));
+  check(count(u) === count(before), 'one Undo takes it all away');
+});
+
 await story('a file that is not a model is pointed to File > Import, not opened by the browser', async () => {
   await startingModel();
   await p.evaluate(() => {
@@ -87,7 +106,7 @@ await story('a file that is not a model is pointed to File > Import, not opened 
     document.querySelector('.viewport canvas').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
   await wait(500);
-  check((await p.getByText(/drop a \.sketchcraft, \.layout, \.gltf or \.glb file here/).count()) > 0, 'a message says what to drop');
+  check((await p.getByText(/drop a \.sketchcraft, \.skp, \.layout, \.gltf or \.glb file here/).count()) > 0, 'a message says what to drop');
   check(((await scene()).instances ?? []).length === 0, 'and nothing came in');
 });
 

@@ -23,7 +23,7 @@ const FIELDS: [(&str, usize, bool); 10] = [
     ("changes", 300, false),
 ];
 /// The topics Browse filters by (the same as "tags" in tools/plugins/library.json).
-pub const TAGS: [&str; 7] = ["Architecture", "Woodworking", "Game dev", "Concept art", "Terrain", "Drawings", "Utilities"];
+pub const TAGS: [&str; 8] = ["Architecture", "Woodworking", "Game dev", "Concept art", "Terrain", "Drawings", "Utilities", "Mechanical"];
 
 /// The result: `problems` stop a plugin being listed; `notes` are for the person who reads the pull request.
 pub struct Report {

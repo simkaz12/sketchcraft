@@ -7,7 +7,7 @@ use crate::model::{Definition, GroupRepair, Id, Instance, Model};
 use crate::render::{self, RenderOpts};
 use anyhow::{bail, Context, Result};
 use glam::{DMat4, DVec3};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 pub const EXTS: [&str; 4] = ["sketchcraft", "skp", "fbx", "obj"];
@@ -106,7 +106,7 @@ pub fn parse_model(text: &str, name: &str) -> Result<(Model, GroupRepair)> {
 pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
     let p = Path::new(path);
     // a part, a library file or a thumbnail is read whole into memory by whoever opens the library panel: a smaller limit than a model
-    let len = std::fs::metadata(p)?.len();
+    let len = crate::safety::regular_len(p)?;
     if len > MAX_LIBRARY_BYTES {
         bail!("{} is {} MB; the library reads parts up to {} MB (open it as a model instead)", p.display(), len >> 20, MAX_LIBRARY_BYTES >> 20);
     }
@@ -116,17 +116,17 @@ pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
     let mut repair = GroupRepair::default();
     match ext.as_str() {
         "sketchcraft" => {
-            let text = std::fs::read_to_string(p)?;
+            let text = crate::safety::read_regular_string(p, MAX_LIBRARY_BYTES)?;
             (m, repair) = parse_model(&text, &name)?;
         }
         "skp" => {
-            crate::skp::import(&mut m, &std::fs::read(p)?, DVec3::ZERO, &name)?;
+            crate::skp::import(&mut m, &crate::safety::read_regular(p, MAX_LIBRARY_BYTES)?, DVec3::ZERO, &name)?;
         }
         "fbx" => {
-            crate::fbx::import(&mut m, &std::fs::read(p)?, &name, DVec3::ZERO)?;
+            crate::fbx::import(&mut m, &crate::safety::read_regular(p, MAX_LIBRARY_BYTES)?, &name, DVec3::ZERO)?;
         }
         "obj" => {
-            crate::import::import_obj(&mut m, &std::fs::read_to_string(p)?, p.parent(), &name, true, 1.0, DVec3::ZERO)?;
+            crate::import::import_obj(&mut m, &crate::safety::read_regular_string(p, MAX_LIBRARY_BYTES)?, p.parent(), &name, true, 1.0, DVec3::ZERO)?;
         }
         _ => bail!("can't place .{ext} files (use {})", EXTS.join(", ")),
     }
@@ -147,14 +147,112 @@ pub fn ready_to_place(m: &mut Model, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Move a loaded model into `root` as one component; its own components come
-/// along under new ids. Returns the new component.
-pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String>) -> Id {
-    let mut map: HashMap<Id, Id> = HashMap::new();
-    let olds: Vec<Id> = src.definitions.keys().copied().collect();
-    for old in &olds {
-        map.insert(*old, root.new_id());
+#[derive(Default)]
+struct Shapes {
+    numbers: HashMap<String, Id>,
+    last: Id,
+}
+
+impl Shapes {
+    fn of(&mut self, id: Id, definitions: &BTreeMap<Id, Definition>, known: &mut HashMap<Id, Id>, depth: usize) -> Id {
+        if let Some(&shape) = known.get(&id) {
+            return shape;
+        }
+
+        let unmatched = self.next();
+        let Some(def) = definitions.get(&id) else { return unmatched };
+        if depth > crate::nesting::MAX_NEST {
+            return unmatched;
+        }
+        known.insert(id, unmatched);
+
+        let mut model = (*def.model).clone();
+        model.next_id = 0;
+        model.active_group = None;
+        model.definitions.clear();
+        for instance in model.instances.values_mut() {
+            instance.def = self.of(instance.def, definitions, known, depth + 1);
+        }
+
+        let content = (&model, &def.source, &def.attrs, def.cuts, def.face_me, &def.cut);
+        let Ok(bytes) = serde_json::to_vec(&content) else { return unmatched };
+        let next = self.next();
+        let shape = *self.numbers.entry(crate::safety::sha256_hex(&bytes)).or_insert(next);
+        known.insert(id, shape);
+
+        shape
     }
+
+    fn next(&mut self) -> Id {
+        self.last += 1;
+        self.last
+    }
+}
+
+fn place_parts(root: &mut Model, src: &Model) -> (HashMap<Id, Id>, BTreeMap<Id, Id>) {
+    let mut map = HashMap::new();
+    let mut fresh: BTreeMap<Id, Id> = BTreeMap::new();
+    let mut by_source: HashMap<String, Vec<Id>> = HashMap::new();
+    let mut shapes = Shapes::default();
+    let mut in_root = HashMap::new();
+    let mut in_src = HashMap::new();
+    // the first part of each shape (its source is part of it): a file can hold any number of parts from one source
+    let mut by_shape: HashMap<Id, Id> = HashMap::new();
+
+    for (&id, def) in &root.definitions {
+        if let Some(source) = &def.source {
+            by_source.entry(source.clone()).or_default().push(id);
+        }
+    }
+
+    for (&old, def) in &src.definitions {
+        crate::deadline::poll();
+        let shape = def.source.as_ref().map(|source| {
+            for id in by_source.remove(source).unwrap_or_default() {
+                by_shape.entry(shapes.of(id, &root.definitions, &mut in_root, 0)).or_insert(id);
+            }
+            shapes.of(old, &src.definitions, &mut in_src, 0)
+        });
+
+        let new = match shape.and_then(|shape| by_shape.get(&shape).copied()) {
+            Some(id) => id,
+            None => {
+                let id = root.new_id();
+                fresh.insert(id, old);
+                if let Some(shape) = shape {
+                    by_shape.insert(shape, id);
+                }
+                id
+            }
+        };
+        map.insert(old, new);
+    }
+
+    (map, fresh)
+}
+
+fn needed_parts(src: &Model, map: &HashMap<Id, Id>, fresh: &BTreeMap<Id, Id>) -> BTreeMap<Id, Id> {
+    let placed: BTreeSet<Id> = src.definitions.values().flat_map(|d| d.model.instances.values().map(|i| i.def)).collect();
+    let unplaced = src.definitions.keys().copied().filter(|id| !placed.contains(id));
+    let mut todo: Vec<Id> = src.instances.values().map(|i| i.def).chain(unplaced).collect();
+    let mut needed = BTreeMap::new();
+
+    while let Some(old) = todo.pop() {
+        let Some(&new) = map.get(&old) else { continue };
+        let Some(&from) = fresh.get(&new) else { continue };
+        if needed.insert(new, from).is_none() {
+            todo.extend(src.definitions[&from].model.instances.values().map(|i| i.def));
+        }
+    }
+
+    needed
+}
+
+/// Move a loaded model into `root` as one component; its own components come along under new ids,
+/// except those `root` already has from the same source with the same geometry. Returns the new component.
+pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String>) -> Id {
+    let (map, fresh) = place_parts(root, &src);
+    let needed = needed_parts(&src, &map, &fresh);
     let remap = |m: &mut Model, map: &HashMap<Id, Id>| {
         for i in m.instances.values_mut() {
             if let Some(n) = map.get(&i.def) {
@@ -162,14 +260,15 @@ pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String
             }
         }
     };
-    for old in olds {
+    for (new, old) in needed {
         let mut d = src.definitions.remove(&old).unwrap();
         remap(std::sync::Arc::make_mut(&mut d.model), &map);
         for (k, mat) in &d.model.materials {
             root.materials.entry(k.clone()).or_insert(mat.clone());
         }
-        root.definitions.insert(map[&old], d);
+        root.definitions.insert(new, d);
     }
+    src.definitions.clear();
     remap(&mut src, &map);
     for (k, mat) in &src.materials {
         root.materials.entry(k.clone()).or_insert(mat.clone());
@@ -203,11 +302,11 @@ pub fn import_model(root: &mut Model, src: Model, name: &str, at: DVec3) -> Resu
 /// Never a folder path (a model gets shared; the path would carry the person's folder names).
 pub fn source_key(path: &str) -> Result<String> {
     let p = Path::new(path);
-    let len = std::fs::metadata(p)?.len();
+    let len = crate::safety::regular_len(p)?;
     if len > MAX_LIBRARY_BYTES {
         bail!("{} is {} MB; the library reads parts up to {} MB (open it as a model instead)", p.display(), len >> 20, MAX_LIBRARY_BYTES >> 20);
     }
-    let hash = crate::safety::sha256_hex(&std::fs::read(p)?);
+    let hash = crate::safety::sha256_hex(&crate::safety::read_regular(p, MAX_LIBRARY_BYTES)?);
     let file = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     Ok(format!("{file}#{}", &hash[..32]))
 }
@@ -271,6 +370,7 @@ pub fn thumbnail_of(root: &Model, def: Id, px: u32) -> Result<Vec<u8>> {
     }
     let mut scene = Model { definitions: root.definitions.clone(), materials: root.materials.clone(), ..Default::default() };
     scene.instances.insert(u32::MAX - 1, Instance { parent: None, def, name: String::new(), transform: DMat4::IDENTITY, tag: None, hidden: false, attrs: Default::default() });
+    scene.check_nesting(crate::nesting::MAX_EXPANDED).map_err(|why| anyhow::anyhow!("component {def} can't be drawn: {why}"))?;
     let opts = RenderOpts { width: px, height: px, paper: true, grid: false, annotations: false, view: "iso".into(), ..Default::default() };
     let img = render::render(&scene, &opts);
     let mut out = std::io::Cursor::new(Vec::new());
@@ -282,10 +382,11 @@ pub fn thumbnail_of(root: &Model, def: Id, px: u32) -> Result<Vec<u8>> {
 pub fn thumbnail_of_file(path: &str, px: u32) -> Result<Vec<u8>> {
     let meta = std::fs::metadata(path)?;
     let stamp = modified_millis(&meta);
-    let key: String = format!("{path}-{stamp}-{px}").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    // a hash of the whole path: names that differ only in punctuation, or far from the end, don't share a picture
+    let key = crate::safety::sha256_hex(format!("{path}\0{stamp}\0{px}").as_bytes());
     let cache = crate::safety::cache_dir("thumbs");
     std::fs::create_dir_all(&cache).ok();
-    let file = cache.join(format!("{}.png", &key[key.len().saturating_sub(120)..]));
+    let file = cache.join(format!("{key}.png"));
     if let Ok(b) = std::fs::read(&file) {
         return Ok(b);
     }
@@ -420,7 +521,7 @@ pub fn plan_add(dir: &Path, paths: &[String], collection: &str) -> Result<(PathB
         let name = src.file_name().context("no file name")?;
         plan.push((src.to_path_buf(), to.join(name)));
         if ext == "obj" {
-            if let Ok(text) = std::fs::read_to_string(src) {
+            if let Ok(text) = crate::safety::read_regular_string(src, crate::commands::MAX_OBJ_BYTES) {
                 for line in text.lines().filter(|l| l.starts_with("mtllib")) {
                     // the material file sits beside the OBJ: a bare file name, never a path out of its folder
                     let mtl = line[6..].trim();

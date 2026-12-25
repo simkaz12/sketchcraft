@@ -2,35 +2,52 @@
 // with typed values that move, stretch, turn and flip it; the modeling actions; paint folded away; the layers (tags).
 // Arch, Design and Previz keep the panel with the paint swatches and textures open.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Reply, Scene, Vec3 } from "./engine";
 import { useLocale } from "./locale";
+import { moveCommand, onePart, resizeCommand } from "./partsize";
+import { usePartSize } from "./usepartsize";
 import type { Sel } from "./selection";
-import { formatLength, parseLength } from "./units";
+import { formatLength, parseOneLength } from "./units";
 
 type Run = (c: Record<string, unknown>) => Promise<Reply>;
 type Box = { min: Vec3; max: Vec3 };
 
 /** a number field that shows a value and does something with a new one on Enter (or when you leave it) */
-function Field({ label, value, show, parse, commit, tip }: { label: string; value: number; show: (v: number) => string; parse: (s: string) => number; commit: (v: number) => void; tip: string }) {
-  const [text, setText] = useState(show(value));
-  useEffect(() => setText(show(value)), [value, show]);
+function Field({ label, value, show, parse, commit, bad, tip, className }: { label: string; value: number; show: (v: number) => string; parse: (s: string) => number; commit: (v: number) => void; bad?: (text: string) => void; tip: string; className?: string }) {
+  const shown = show(value);
+  const [text, setText] = useState(shown);
+  const edited = useRef(false);
+  const dropped = useRef(false);
+
+  useEffect(() => {
+    if (!edited.current) setText(shown);
+  }, [shown]);
+
   const done = () => {
+    const typed = edited.current && !dropped.current;
+    edited.current = false;
+    dropped.current = false;
+
     const v = parse(text);
-    if (Number.isFinite(v) && Math.abs(v - value) > 1e-9) commit(v);
+    if (typed && !Number.isFinite(v)) bad?.(text);
+    if (typed && Number.isFinite(v)) commit(v);
     // a moved or stretched thing shows its new value when the model comes back; a turn starts again from 0°
-    setText(show(value));
+    setText(shown);
   };
   return (
-    <label className="channel" title={tip}>
-      <span>{label}</span>
+    <label className={className ? `channel ${className}` : "channel"} title={tip}>
+      {label && <span>{label}</span>}
       <input
         value={text}
-        aria-label={tip.split(":")[0] + ` ${label}`}
-        onChange={(e) => setText(e.target.value)}
+        aria-label={`${tip.split(":")[0]} ${label}`.trim()}
+        onChange={(e) => {
+          edited.current = true;
+          setText(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-          if (e.key === "Escape") (setText(show(value)), (e.currentTarget as HTMLInputElement).blur());
+          if (e.key === "Escape") ((dropped.current = true), (e.currentTarget as HTMLInputElement).blur());
           e.stopPropagation(); // typing here isn't a tool shortcut
         }}
         onBlur={done}
@@ -49,6 +66,7 @@ export function ModelPanel({
   paint,
   layers,
   component,
+  onToast,
 }: {
   scene: Scene;
   sel: Sel;
@@ -61,6 +79,7 @@ export function ModelPanel({
   layers: ReactNode;
   /** a single component's own settings (faces the camera, cuts openings, attributes): folded away */
   component?: ReactNode;
+  onToast: (t: string, bad?: boolean) => void;
 }) {
   const { t } = useLocale();
   const units = scene.units || "m";
@@ -69,10 +88,20 @@ export function ModelPanel({
   // feet and inches keep their marks, they're part of the number
   const metric = units === "m" || units === "cm" || units === "mm";
   const len = (v: number) => (metric ? formatLength(v, units).replace(/ (m|cm|mm)$/, "") : formatLength(v, units));
-  const toLen = (s: string) => parseLength(s, units);
+  const toLen = (s: string) => parseOneLength(s, units);
+  const cantRead = (text: string) => onToast(t("model.cantRead").replace("{text}", () => text), true);
   const deg = (v: number) => `${+v.toFixed(2)}°`;
   const toDeg = (s: string) => Number.parseFloat(s.replace("°", ""));
   const AX = ["X", "Y", "Z"] as const;
+  const one = onePart(sel);
+  const part = usePartSize(scene, one);
+  const sizes = AX.map((_, k) => part?.[k] ?? (box ? box.max[k] - box.min[k] : 0));
+  const target = [sel.faces, sel.groups, sel.instances, sel.edges].join(";");
+
+  const resize = (axis: number | "longest", value: number) => {
+    if (!(value > 0)) return onToast(t("model.sizePositive"), true);
+    void run(resizeCommand(ids, axis, value, one != null));
+  };
   // a cage to smooth: one subdivision object picked
   const cage = sel.groups.length === 1 && sel.faces.length + sel.instances.length === 0 ? scene.cages?.[String(sel.groups[0])] : undefined;
   return (
@@ -87,36 +116,53 @@ export function ModelPanel({
           <div className="channels">
             <span className="channels-label">{t("model.position")}</span>
             {AX.map((a, k) => (
-              <Field key={a} label={a} value={box.min[k]} show={len} parse={toLen} tip={t("model.positionTip")} commit={(v) => void run({ cmd: "move", ids, by: AX.map((_, j) => (j === k ? v - box.min[k] : 0)) })} />
+              <Field
+                key={`${target}:${a}`}
+                label={a}
+                value={box.min[k]}
+                show={len}
+                parse={toLen}
+                bad={cantRead}
+                tip={t("model.positionTip")}
+                commit={(v) => void run(moveCommand(ids, k, v))}
+              />
             ))}
             <span className="channels-label">{t("model.size")}</span>
-            {AX.map((a, k) => {
-              const size = box.max[k] - box.min[k];
-              return (
-                <Field
-                  key={a}
-                  label={a}
-                  value={size}
-                  show={len}
-                  parse={toLen}
-                  tip={t("model.sizeTip")}
-                  commit={(v) => {
-                    // a flat thing has no size to stretch along its thin side
-                    if (size > 1e-9 && v > 0) void run({ cmd: "scale", ids, center: box.min, factor: AX.map((_, j) => (j === k ? v / size : 1)) });
-                  }}
-                />
-              );
-            })}
+            {AX.map((a, k) => (
+              <Field
+                key={`${target}:${a}`}
+                label={a}
+                value={sizes[k]}
+                show={len}
+                parse={toLen}
+                bad={cantRead}
+                tip={t("model.sizeTip")}
+                commit={(v) => resize(k, v)}
+              />
+            ))}
+            <span className="channels-label longest-label">{t("model.longest")}</span>
+            <Field
+              key={target}
+              className="longest"
+              label=""
+              value={Math.max(...sizes)}
+              show={len}
+              parse={toLen}
+              bad={cantRead}
+              tip={t("model.longestTip")}
+              commit={(v) => resize("longest", v)}
+            />
             <span className="channels-label">{t("model.turn")}</span>
             {AX.map((a, k) => (
               <Field
-                key={a}
+                key={`${target}:${a}`}
                 label={a}
                 value={0}
                 show={deg}
                 parse={toDeg}
                 tip={t("model.turnTip")}
                 commit={(v) => {
+                  if (Math.abs(v) <= 1e-9) return;
                   const c = AX.map((_, j) => (box.min[j] + box.max[j]) / 2);
                   void run({ cmd: "rotate", ids, center: c, axis: AX.map((_, j) => (j === k ? 1 : 0)), angle: v });
                 }}

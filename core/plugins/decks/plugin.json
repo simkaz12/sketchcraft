@@ -1,0 +1,20 @@
+{
+  "name": "Deck builder",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "A deck from a size or a flat face you pick: boards (size, gap, direction, a picture-frame border), joists, a beam, posts and footings, stairs down to the ground and a railing with balusters or cable, at the height you choose above the ground. Every part is named by what it is and its lumber size (Joist 2x8, Deck board 5/4x6), so Quantities and Cut list count them. One group, one Undo. The framing is a drawing aid, not an engineered design: check spans, posts, footings and railings against your local building code.",
+  "commands": [
+    {
+      "id": "deck-build",
+      "label": "Deck: build…",
+      "hint": "A deck from a size, or from a flat face you picked, with framing, stairs and a railing",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 9l4-4h14l-4 4z\"/><path d=\"M3 9h14v4H3z\"/><path d=\"M17 9l4-4v4l-4 4\"/><path d=\"M5 13v7M15 13v7\"/><path d=\"M6 11h8\"/></svg>"
+    },
+    {
+      "id": "deck-sample",
+      "label": "Deck: sample",
+      "hint": "A deck against a house wall with a border, stairs and a railing"
+    }
+  ]
+}

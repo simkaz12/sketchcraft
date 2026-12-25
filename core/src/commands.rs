@@ -268,8 +268,9 @@ pub struct Engine {
     /// Script names: `"as":"front"` on a command stores its result id,
     /// and any later `"@front"` value is replaced by it.
     pub names: HashMap<String, Id>,
-    /// Component definition being edited (`edit`), if any.
+    /// Component definition being edited (`edit`), if any: the one `open_path` leads to.
     pub ctx: Option<Id>,
+    pub open_path: Vec<Id>,
     /// The parts are laid out flat to look at (`lay_out_parts`): which parts and what gap. Only the request is kept;
     /// the view is worked out from the model each time it is drawn, so it is never out of date. Never saved.
     pub laid_out: Option<LayOutRequest>,
@@ -307,7 +308,7 @@ pub struct Engine {
     /// the open plugin batch used up its limits and was taken back: every command until it ends is refused
     batch_dead: bool,
     /// the component being edited when the open batch began (put back when a plugin's run ends)
-    batch_ctx: Option<Id>,
+    batch_path: Vec<Id>,
     /// the seconds the command now running is allowed when an agent or a plugin runs it (for the message when it is cut off)
     limit_secs: u64,
     /// another client (the app, a plugin's run) was told to wait for an agent's batch and hasn't had its turn yet
@@ -350,7 +351,7 @@ pub const MAX_PLUGIN_COMMANDS: usize = 10_000;
 /// What `Engine::call_snapshot` keeps.
 pub struct CallSnapshot {
     model: Model,
-    ctx: Option<Id>,
+    open_path: Vec<Id>,
     names: HashMap<String, Id>,
     undo_len: usize,
     batch_open: bool,
@@ -400,6 +401,8 @@ pub const MAX_OPEN_BYTES_UNTRUSTED: u64 = 256 << 20;
 pub const MAX_OBJ_BYTES: u64 = 256 << 20;
 
 /// How long copying (copy, duplicate, array) for an agent or a plugin may take before it is stopped and put back.
+/// The longest the person's own replace may take before it is put back: thousands of doors in one wall would hold the app for minutes.
+pub(crate) const REPLACE_SECONDS: std::time::Duration = std::time::Duration::from_secs(30);
 pub(crate) const UNTRUSTED_COPY_SECONDS: std::time::Duration = std::time::Duration::from_secs(8);
 const UNDO_LIMIT: usize = 200;
 /// Undo history never holds more than about this much (per-step sizes are estimates; measured with 11 MB picture
@@ -407,6 +410,34 @@ const UNDO_LIMIT: usize = 200;
 /// memory freed as old steps are dropped isn't all handed back at once: about 1.5 times the budget in all on macOS, so
 /// the budget is set to keep that under about 800 MB.
 pub const UNDO_BYTES: usize = 512 << 20;
+
+fn uses_lent_definitions(cmd: &Command) -> bool {
+    !matches!(
+        cmd,
+        Command::Edit { .. }
+            | Command::Close { .. }
+            | Command::Undo
+            | Command::Redo
+            | Command::BeginBatch
+            | Command::EndBatch { .. }
+            | Command::New { .. }
+            | Command::Open { .. }
+            | Command::ImportLayout { .. }
+            | Command::Save { .. }
+            | Command::ModelText
+            | Command::Components
+            | Command::SaveToLibrary { .. }
+            | Command::Thumbnail { .. }
+            | Command::Purge
+            | Command::DeleteMaterial { .. }
+            | Command::PurgeMaterials
+            | Command::Resize { .. }
+            | Command::MakeComponent { .. }
+            | Command::MakeUnique { .. }
+            | Command::ReplaceComponent { .. }
+            | Command::ReplaceComponentFile { .. }
+    )
+}
 
 fn v3(a: [f64; 3]) -> DVec3 {
     DVec3::from(a)
@@ -661,6 +692,7 @@ impl Engine {
             self.geo_revision += 1;
             b.1 = self.revision;
         }
+        self.follow_open_path();
         self.redo.clear();
         self.redo_origins.clear();
         self.drawings.clear();
@@ -801,9 +833,10 @@ impl Engine {
                     self.revision += 1;
                     self.geo_revision += 1;
                 }
-                let ctx = self.batch_ctx.filter(|d| self.model.definitions.contains_key(d));
-                if self.ctx != ctx {
-                    self.ctx = ctx;
+                let path = self.batch_path[..crate::editing::walk(&self.model, &self.batch_path).components.len()].to_vec();
+                if self.open_path != path {
+                    self.open_path = path;
+                    self.follow_open_path();
                     self.revision += 1;
                     self.geo_revision += 1;
                 }
@@ -824,14 +857,15 @@ impl Engine {
 
     /// Everything needed to undo a whole call of an agent's commands (see `rollback_call`).
     pub fn call_snapshot(&self) -> CallSnapshot {
-        CallSnapshot { model: self.model.clone(), ctx: self.ctx, names: self.names.clone(), undo_len: self.undo.len(), batch_open: self.batch.is_some() }
+        CallSnapshot { model: self.model.clone(), open_path: self.open_path.clone(), names: self.names.clone(), undo_len: self.undo.len(), batch_open: self.batch.is_some() }
     }
 
     /// Put the model back as it was when `call_snapshot` was taken: what the commands of one call did is thrown
     /// away (it is not a step to undo). A batch the call opened is dropped with it.
     pub fn rollback_call(&mut self, s: CallSnapshot) {
         self.model = s.model;
-        self.ctx = s.ctx;
+        self.open_path = s.open_path;
+        self.follow_open_path();
         self.names = s.names;
         self.undo.truncate(s.undo_len);
         self.step_origins.truncate(s.undo_len);
@@ -861,6 +895,7 @@ impl Engine {
     /// call added to the history go with it, and nothing is left to Redo. A batch the call opened is dropped.
     pub fn replace_after_call(&mut self, model: Model, undo_len: usize, batch_was_open: bool) {
         self.model = model;
+        self.follow_open_path();
         self.undo.truncate(undo_len);
         self.step_origins.truncate(undo_len);
         if !batch_was_open && self.batch.is_some() {
@@ -973,7 +1008,7 @@ impl Engine {
         let before = std::mem::replace(&mut self.model, model);
         self.undo.push(Step::Snap(Box::new(before)));
         self.redo.clear();
-        self.ctx = None;
+        self.close_all();
         self.names.clear();
         self.read_only = None;
         self.oversize = over;
@@ -1088,9 +1123,34 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) fn close_all(&mut self) {
+        self.open_path.clear();
+        self.ctx = None;
+    }
+
+    pub(crate) fn follow_open_path(&mut self) {
+        let opened = crate::editing::walk(&self.model, &self.open_path);
+        self.open_path.truncate(opened.components.len());
+        self.ctx = opened.component;
+    }
+
     /// Run a command. A command that fails, panics, or leaves a non-finite
-    /// or absurd number in the model changes nothing (and costs no undo step).
+    /// or absurd number in the model changes nothing (and costs no undo step),
+    /// so it doesn't move the revision either.
     pub fn exec(&mut self, cmd: Command) -> Value {
+        // Edit, Close, Undo and Redo aren't put back from a copy when they fail: they keep counting as they did
+        let put_back = (cmd.mutates() || matches!(cmd, Command::Environment { .. })) && !matches!(cmd, Command::Edit { .. } | Command::Close { .. });
+        let (revision, posed, laid_out) = (self.revision, self.anim_at.is_some(), self.laid_out.is_some());
+        let r = self.exec_counted(cmd);
+        self.follow_open_path();
+        // (a failed command can still have ended the posed or the laid-out view, which does change what is drawn)
+        if put_back && r["ok"] == false && posed == self.anim_at.is_some() && laid_out == self.laid_out.is_some() {
+            self.revision = revision;
+        }
+        r
+    }
+
+    fn exec_counted(&mut self, cmd: Command) -> Value {
         let is_env = matches!(cmd, Command::Environment { .. });
         // a model from a newer SketchCraft is only looked at: whatever would change it, or write it out as a model file, is refused
         if let Some(ro) = &self.read_only {
@@ -1127,18 +1187,18 @@ impl Engine {
         let mutates = cmd.mutates() || is_env;
         // Edit and Close only move where the person works: no copy of the model for Undo, no checks of the model, no step (#559: on a
         // big model the copy alone took a good part of a second)
-        let moves_work_only = matches!(cmd, Command::Edit { .. } | Command::Close);
+        let moves_work_only = matches!(cmd, Command::Edit { .. } | Command::Close { .. });
         if mutates {
             self.refused = None;
         }
         if mutates || matches!(cmd, Command::Undo | Command::Redo) {
             self.revision += 1;
-            if !matches!(cmd, Command::Edit { .. } | Command::Close) {
+            if !matches!(cmd, Command::Edit { .. } | Command::Close { .. }) {
                 self.geo_revision += 1;
             }
         }
         // everything needed to put things back as they were
-        let saved = (mutates && !moves_work_only).then(|| (self.model.clone(), self.ctx, self.names.clone(), self.undo.len()));
+        let saved = (mutates && !moves_work_only).then(|| (self.model.clone(), self.open_path.clone(), self.names.clone(), self.undo.len()));
         // Undo and Redo replace the model too: what kept drawings it reaches is worked out from the model before
         let pre_step = (matches!(cmd, Command::Undo | Command::Redo) && !self.drawings.is_empty()).then(|| self.model.clone());
         let count_before = self.model.entity_count();
@@ -1193,11 +1253,11 @@ impl Engine {
                 (v, mutates)
             })
         }));
-        let restore = |e: &mut Engine, saved: Option<(Model, Option<Id>, HashMap<String, Id>, usize)>| {
-            if let Some((model, ctx, names, depth)) = saved {
+        let restore = |e: &mut Engine, saved: Option<(Model, Vec<Id>, HashMap<String, Id>, usize)>| {
+            if let Some((model, open_path, names, depth)) = saved {
                 e.read_only = was_read_only.clone();
                 e.model = model;
-                e.ctx = ctx;
+                e.open_path = open_path;
                 e.names = names;
                 e.undo.truncate(depth);
             }
@@ -1252,7 +1312,9 @@ impl Engine {
                             self.undo.push(Step::Snap(Box::new(before)));
                         }
                     }
-                    self.redo.clear();
+                    if v.get("unchanged") != Some(&json!(true)) {
+                        self.redo.clear();
+                    }
                     self.trim_undo();
                 }
                 if let Some(before) = &pre_step {
@@ -1290,12 +1352,6 @@ impl Engine {
 
     /// Why the model as it now stands has components that can't be allowed (see `nesting`), if it does.
     fn nesting_error(&self, is_open: bool, before: Option<&Model>) -> Option<anyhow::Error> {
-        if let Some(d) = self.ctx.and_then(|d| self.model.definitions.get(&d)) {
-            let had = before.and_then(|b| b.definitions.get(&self.ctx?)).is_some_and(|d| !d.model.definitions.is_empty());
-            if !d.model.definitions.is_empty() && !had {
-                return Some(anyhow::anyhow!("components can't be made, imported or opened while one is being edited (their ids would collide with the model's own): close the component first. Nothing was changed."));
-            }
-        }
         if self.model.definitions.is_empty() && self.model.instances.is_empty() {
             return None;
         }
@@ -1422,12 +1478,18 @@ impl Engine {
 
     fn run(&mut self, cmd: Command) -> Result<Value> {
         // inside `edit`, geometry commands work on the component's definition
-        if let Some(d) = self.ctx {
-            if !self.model.definitions.contains_key(&d) {
-                self.ctx = None;
-            }
-        }
-        // each area's arms live in commands/<area>.rs
+        self.follow_open_path();
+
+        let lent = self.ctx.filter(|_| uses_lent_definitions(&cmd)).and_then(|d| crate::editing::lend(&mut self.model, d));
+        let Some(lent) = lent else { return self.dispatch(cmd) };
+
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.dispatch(cmd)));
+        crate::editing::give_back(&mut self.model, lent);
+        outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    }
+
+    /// Each area's arms live in commands/<area>.rs.
+    fn dispatch(&mut self, cmd: Command) -> Result<Value> {
         match cmd {
             c @ (
                 Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Polygons { .. } | Command::Line { .. } |
@@ -1457,7 +1519,7 @@ impl Engine {
                 Command::Faces { .. } | Command::Triangles { .. } | Command::Pick { .. } | Command::Copy { .. } | Command::MakeComponent { .. } |
                 Command::Place { .. } | Command::PlaceMany { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
-                Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
+                Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::ReplaceComponent { .. } | Command::ReplaceComponentFile { .. } | Command::Connected { .. } |
                 Command::SelectLoop { .. } | Command::SelectRing { .. } | Command::SelectGrow { .. } |
                 Command::SameAs { .. } | Command::Entities { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),

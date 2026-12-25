@@ -14,6 +14,7 @@
 //! management, raw file writes or anything that launches programs. See
 //! `policy`.
 
+use crate::agentscope::{self, Limits, Original, Watch};
 use crate::live::Live;
 use crate::policy::{Caller, Workspace};
 use crate::render::{self, RenderOpts};
@@ -36,11 +37,11 @@ MODIFY
 - pushpull {face, distance}: + out along normal, - in. Faces in a bigger surface carve recesses.
 - loft {profiles:[face|group|curve id | [edge ids] | [[x,y,z],..] | {points|edges|group|face|curve, closed?, start?, start_at?}] (2-32, in order), rails?:[same forms, up to 8], segments?=8 (steps between profiles, max 64), smooth?=true (curve through 3+ profiles, soft edges), caps?=true (closed profiles make a solid), closed? (true: every profile is a loop; a point list is a loop only if its last point repeats the first), starts?:[index per profile], name?}: a surface through the profiles (round to square is fine: points are matched by start and direction, extra points added). Open profiles make a sheet, closed a tube. Rails pull the shape between profiles (hull along two rails). Makes a group that remembers its inputs. Edit it: loft {group, segments?, smooth?, caps?, profiles?, rails?, starts?, refresh?: re-read the ids, force?}.
 - follow_me {face, points | edges | around:faceId, align?}: sweep a profile (cornice, trim, eave, pipe); align:true first moves the profile to the path's start, square to it (it needn't touch the path).
-- move {ids, by}; rotate {ids, center, axis?=[0,0,1], angle(deg)}; scale {ids, center, factor: n | [x,y,z]}. Moving an edge/vertex reshapes faces (raise a ridge line for a gable; bent faces auto-fold).
+- move {ids, by | to: {axis: 0|1|2, value}} (to: put the low corner of what ids cover at value on that axis, measured when the command runs; already there returns unchanged); rotate {ids, center, axis?=[0,0,1], angle(deg)}; scale {ids, center?, factor: n | [x,y,z] (or to: {axis: 0|1|2|"longest", size}), local?, keep_contact?} (to: an absolute size instead of a factor, measured when the command runs; a number stretches that axis only, longest scales evenly; without local it measures what ids cover on the model axes as shown, and center defaults to their low corner; already that size returns unchanged, a flat side is an error; local: one component, factor along its own axes so a turned one stays square; center defaults to its own low corner; keep_contact: for one component or group that sits in a group or in an opened component, the face touching the rest stays put and center is ignored; where both faces of an axis touch, the one against the neighbouring group or component whose bounding box has the larger face stays (all loose geometry there counts as one neighbour); an axis where nothing touches, or both neighbours are equal, keeps its middle, and the upright one its bottom). Moving an edge/vertex reshapes faces (raise a ridge line for a gable; bent faces auto-fold).
 - duplicate {ids, by}; array {ids, by, count}; copy {group, by}; delete {ids}; reverse {ids}; paint {ids, color:[r,g,b] 0..1}
 ORGANIZE
-- begin_group {name} / end_group; group {ids, name?}; edit {id} (open a group or component) / close
-- make_component {ids, name}; place {component(id|name), at, rotate?}; explode {id}; components
+- begin_group {name} / end_group; group {ids, name?}; edit {id} (open a group or component placement found where you are, at any depth) / close (one level out; all: true for all of them)
+- make_component {ids: faces, groups and component placements, name}; place {component(id|name), at, rotate?}; explode {id}; components
 - room_info {name}: READ-ONLY, a room by name, matched loosely ("master" finds "Primary Bedroom", "bed 2" finds "Bedroom 2"; ambiguous names list the candidates): its floor area (between wall centerlines) in m² AND ft², perimeter, size, level. Answer area/size questions with it; never compute areas yourself.
 - check {group?, tolerance?=0.01}: READ-ONLY, measured facts about the model (or one group): overall and per-group sizes, counts by name (doors, windows, stairs), solids closed or open, floating parts (resting on nothing), overlapping parts, and rooms (floor area, enclosed, which rooms connect through doorways, reachable from an exterior door, unreachable list). Use it to test your own work instead of assuming it; `problems` lists what is wrong, in words
 - floorplan_build {floors:[{level?, elevation?, wall_height?, rooms:[{name, rect:[x,y,width,depth] | polygon:[[x,y],..] (walls along x/y), floor?:false (stairwell)}], openings?:[{kind: door|window|opening|open (open = no wall on that edge), between:[room, room|"outside"], side?: north|south|east|west, at?:[x,y], width?, height?, sill?}], stairs?:[{room: name (fills that room along its long side; the same-named room upstairs becomes the stairwell) | at:[x,y] + direction?(deg or side), width?, rise?}]}], wall_height?=2.7, wall_thickness?=0.2, units?: m|ft|in|cm|mm (every length in the plan), origin?:[x,y], name?}: a whole house in ONE undo step. Room outlines are WALL CENTERLINES; rooms that touch share one wall, built once. Doors default 0.9x2.1, windows 1.2x1.2 at sill 0.9, openings 1.2x2.1, centered on the shared wall unless at/side say where. Floors stack (elevation defaults to the floor below's top). Walls tagged "Walls", each room a group named after it (tag "Rooms") with its floor; the reply lists each room's area. Errors say which field is wrong and what would fit.
@@ -72,7 +73,7 @@ ORGANIZE
 - match_photo {name, width, height, red:[[x1,y1,x2,y2]x2], green:[..x2], blue?:[..x2] (upright edges: about twice as exact), origin:[x,y], distance?=15, photo?: data URL, known?: {line:[x1,y1,x2,y2], face:front|side|flat, length}, measure?:[{line, face}]}: camera from a photo's vanishing lines, saved as a view with the photo. known: a size you know sets the scale (instead of distance); measure: lines whose real sizes come back, and are put in the model as dimensions. Faces meet at the origin: front has red+blue, side green+blue, flat red+green
 - sheets {sheet?=a3|a4|a2|letter|tabloid, project?, pages?: [{title, viewports:[{view: saved name|iso|top|front|back|left|right, scale?: "1:100", cut?: meters (floor plan at that height), x?,y?,w?,h? mm, label?}], table?}]}: CREATES drawing sheets saved in the model (one undo step; they are kept in the file). export_sheets {path(.pdf), pages?: [sheet ids] | [page descriptions as above, a one-shot set that saves nothing]}: writes the PDF from the saved sheets
 - Sheets in the model: sheet_add {name?, number?, paper?: a3|a4|a2|letter|tabloid|{w_mm,h_mm,name?}, order?, fields?}; sheet_edit {sheet, name?, number?, paper?, order?, title_block? (0 clears), fields?: {k: value|null}}; sheet_delete {sheet} (and everything on it); viewport_add {sheet, view?: {type: plan {cut_z, floor_z} | elevation {dir: from the model toward the viewer, front = [0,-1,0]} | section {origin, normal} | view3d {eye, target, fov, parallel?}} or from_view?: saved view name|iso|top|front|back|left|right, scale?: 100|"1:100", rect_mm?: [x,y,w,h], anchor?: [x,y,z] (the model point at the rect's middle; default the model's centre, fixed once), rotation?, crop?: [[x,y]..], opacity?, label?, viewports?: [..] adds several as one step}; viewport_edit {id, ..same..., clear_crop?}; viewport_look {id, orbit?: [degrees around, up], pan_mm?: [right, down], zoom?: factor, at_mm?}: move the model inside the frame (a view to scale keeps its scale unless you zoom; an orbited plan, elevation or section becomes a 3D view); reset: true goes back; sheet_item_delete {ids}; sheets_info {sheet?}: read-only list of sheets and their items; sheet_ir {sheet, limit_kb?}: read-only, the sheet's drawing as a light JSON display list (paper mm, paths as SVG path strings); sheet_duplicate {sheet, name?}: a copy with everything on it, right after it (one undo step); sheet_order {sheets: [every sheet id, first first]}: reorder the set (one undo step). A viewport keeps its own anchor, scale and crop: nothing re-fits it when the model changes. Dimensions on a sheet: sheet_dim {sheet, anchors: [{point:[x,y,z]} | {vertex:id} | {between:[a,b], t} | {curve:id} | {guide:id}, ...], mode?: aligned|horizontal|vertical|baseline, offset_mm?, viewport?, text_override?}: two anchors make one dimension, MORE MAKE A CHAIN in one command (up to 200; each segment is measured from the live model, so it follows edits; baseline measures every span from the first anchor; one undo step); the reply's values_m lists each span; sheet_reattach {all_exact: true | item, anchor, to}: fix broken anchors. Paper line work (drawn in the PDF, SVG and DXF; paper mm from the sheet's top left, y down): sheet_line {sheet, kind?: line|polyline|arc|rect, pts_mm: [[x,y]..] (line 2, arc 3: start, a point on it, end; rect 2 corners), w_mm?, color?: #rrggbb hex, dash_mm?, z?, lines?: [..]} adds; with id instead of sheet it edits that item; delete with sheet_item_delete. sheet_trim {item, at_mm: [x,y] (a point on the line work: the span there goes, between the nearest crossings), pick_tol_mm?, use_model?}: boundaries are other paper line work, the model lines a viewport draws, and viewport frames; model lines are never trimmed; a middle span leaves two items (the reply's created); refuses when nothing crosses it. sheet_extend {item, at_mm}: the end nearest at_mm runs on (an arc along its circle) to the nearest boundary ahead; refuses when none or for a closed shape. sheet_trim and sheet_extend take preview: true to say what they would do (cut / to) and change nothing. sheet_text {sheet, at_mm: [x,y] (the first line's baseline start), text (newlines split lines), height_mm? (1 to 50, default 3.5), width_mm? (a TEXT BLOCK: each line of text is a paragraph, wrapped to this width; 0 back to plain text), align?: left|center|right, z?}: paper text; with id instead of sheet it changes that text. Tables (door schedules, drawing indexes): sheet_table {sheet, at_mm (top left), rows: [[cell text..]..] | size: [rows, cols], header_rows? (default 1), header_cols?, title?, cols_mm? (per column, 0 fits the text), text_mm? (letter height, default 2.5), border?: grid|rules|outer|none, align?: [left|center|right per column], source?: "sheets" (a drawing index filled from the document's sheets and kept up to date; "" unlinks)}; with id it changes that table: cells: [{row, col, text}] (grows to fit), insert_rows/delete_rows/insert_cols/delete_cols: {at, n?}, rows (replace all), and any field above. sheet_table_paste {text: tab-separated (what spreadsheets copy) or CSV (quotes, newlines in quotes), format?: auto|tsv|csv|ssv, sheet + at_mm (a new table) | id + at?: [row, col] (into a table, growing it), header_rows?}. sheets_info gives each table's layout (xs/ys: column and row edges in paper mm) and each text's box. sheet_offset {item, distance_mm, at_mm | side: left|right|inside|outside}: a parallel copy as a new item (polylines mitred, arcs concentric, rects grow or shrink); refuses a distance that collapses the shape. Each of these is one undo step
-- set_attrs {id: placement or component, attrs:{name: value|"=formula"}}: Dynamic Components (lenx/leny/lenz m, x/y/z m, rotx/roty/rotz deg, copies, spacing, material, hidden; formulas with min/max/round/if, parent!name; offer one to users with _name_access textbox|list|view, _name_label, _name_options "A=1&B=2"). options {id}: Component Options. report {path?.csv}: Generate Report
+- set_attrs {id: placement or component, attrs:{name: value|"=formula"}}: Dynamic Components (lenx/leny/lenz m, x/y/z m, rotx/roty/rotz deg, copies, spacing, material, hidden; formulas with min/max/round/if, parent!name; a number written to lenx/leny/lenz on a placement is its real length, so that axis' scale goes back to 1; offer one to users with _name_access textbox|list|view, _name_label, _name_options "A=1&B=2"). options {id}: Component Options, and size = the placement's real [x,y,z] along its own axes. report {path?.csv}: Generate Report
 - quantities {ids?}: read-only, what the model holds object by object (every group, component placement and the loose geometry; hidden things left out): area m2, area by material, edge_length m, tag, component, top-level group, and solid + volume m3 (a volume only for a closed solid, never a guess). ids (groups take what is in them) limit it. plugin_data {plugin, value?}: a small text a plugin keeps in the model (at most 64 KB); no value reads it, an empty value clears it
 - parts {ids?}: every part (a group with nothing grouped inside it, or a component) with its size [length, width, thickness] m, measured along its own faces, and its frame: origin, axes {u: length, w: width, n: thickness} (world space), extent along each. parts_layout {ids?, gap?}: read-only, where each part would lie if the model were taken apart and laid flat on the ground (biggest face down, length along red, longest first, equal parts side by side): per part a transform (4x4, column-major: a turn and a move) and its box min/max; nothing in the model moves. lay_out_parts {on, ids?, gap?}: show the parts laid out that way (on: true) or the model again (false); while on, sketchcraft_render and render draw the laid-out parts and every change is refused; not saved, not an undo step
 - cut_stock {kerf?, trim?, sheet?:[length,width], board_lengths?:[m..], lengths_by_size?:{"2×4":[m..]}, currency?, materials?:{name:{sheet_price, board_price, board_foot_price, grain, sheet?, board_lengths?, kind?: auto|sheet|board|solid, over?:[m,m,m] (allowance on length, width, thickness), sheets?:[{size:[l,w], thickness?, price?}] (other sizes sold), leftovers?:[{size:[l,w,t], count?}] (used first, free), density? (kg/m3), waste? (solid wood, %)} | null}, bands?:{name:{thickness, price (per m), reduce?, over?} | null}, reset?}: what the cut plan buys, saved with the model (one undo step; meters). cut_part {ids, edges?:[long, long, short, short] (edge banding names or null), turn?: along|across|any|material, skip?: bool}: how these parts are cut (on a component: every placement). cut_plan {ids?, kerf?, trim?}: read-only: the parts (numbered longest first, as parts_layout orders them) packed onto sheets (guillotine, grain respected: a material with grain:true never turns a part) and boards (first-fit decreasing, kerf and trim kept), with each part's place, waste, board feet and the cost in total and per material. export_cut_diagrams {path .pdf|.svg, ids?, paper?: a4|letter}: the cutting diagrams; export_cut_labels {path .pdf, ids?, paper?}: a sheet of part labels (number, name, size, material, which sheet or board, grain arrow). export_cut_list {path .csv, ids?}: the parts list for a spreadsheet. export_cnc {path .zip (or .dxf for one part), ids?, tool_diameter? (meters, default 0.006), dogbones?: bool}: one DXF per part in the cut plan's numbering (mm, each part flat: layers OUTLINE, INSIDE for through holes, POCKET_<depth>mm for dados and rabbets, dog-bone arcs at inside corners when dogbones). dado {ids:[board to cut, board that stands in it], depth?, width?, clearance?}, rabbet {same}, tenon {ids:[board that gets the mortise, board that gets the tenon], length?, thickness?, shoulder?, clearance?}: joinery between two boards that touch (meters; one undo step each; the cut list then reports the boards' new sizes, a tenon makes its board longer)
@@ -101,7 +102,8 @@ DRAFTING RECIPE (a dimensioned, hatched plan set): 1 inspect: sketchcraft_info, 
 - curve_points {edge} / curve_edit {edge, points, segments?}: the points a curve goes through, and the curve drawn through other ones
 - weld {edges} / explode_curve {edges}: join a chain of edges into one curve, or split it
 - deform {ids: groups, faces or placed components, kind: bend|taper|twist, axis?: x|y|z|[x,y,z] (default the longest direction), angle?, factor?, cross?, toward?, arc?, segments?, origin?, allow_intersect?}: ONE undo step that deforms the selection along the axis. bend: angle = degrees of arc over the whole length (negative the other way), toward = direction it curves to (default up), or arc = an arc/curve id to take both from; the neutral axis keeps its length. taper: factor = scale at the far end (0.01-100; 1 at the start), cross? limits it to one cross direction. twist: angle = degrees over the length. segments (2-64) first cuts the length into that many pieces with Insert Loop (a plain box can't bend smoothly); only strips of four-sided faces along the axis are cut. A placed component is made unique first (a note says so). A solid that would cut through itself or open up is refused (allow_intersect: true overrides the first) -> {moved, loops_added, solid, intersections, notes}
-- make_unique {id}: a component placement gets its own definition
+- make_unique {ids} (or {id}): component placements get their own definition, one per component among them, shared by those named; a component whose every placement is named stays as it is -> {component, components}
+- replace_component {ids, component: id | asset: built-in key, align?: auto|top|bottom|origin}; replace_component_file {ids, path: a library file, align?: auto|top|bottom|origin}: each placement becomes the other component in place, keeping its turn and scale, group, tag and hidden flag (its name too if you gave it one) and only the material of its attributes. align auto (default) picks a point for each placement: if the old or new component cuts an opening (door, window), the top centres line up across and in height while the origin keeps its depth, so it stays on the wall, keeps its head height (raised as far as needed to keep its bottom from going below the foot of that wall) and cuts; else a placement whose nearest container is a component lines up top centres (a new leg stays under the tabletop); else, at the model root or in a group, bottom centres (furniture and figures stay on the floor). top and bottom force the top or bottom centre of each component's own bounding box, as placed (a flipped part's drawn top or bottom; on a part lying on its side these are not its highest and lowest points); origin puts the new origin where the old one was, as SketchUp does. A component with nothing drawn, or (unless align is origin) a new one with an inner part whose formulas read parent!x, y, z or rot*, goes origin to origin. Dimensions attached inside it come loose -> {component, replaced}
 - orient_faces {face}: flip a surface to face the same way as that face
 - insert_loop {edge, t?, count?=1}: cut edge loops across the strip of quads through an edge (a cylinder's sides, a box's sides, a grid): count evenly spaced loops, or one at fraction t (0..1) along the edge; closed solids stay closed -> {edges}
 - inset {faces, distance, depth?=0, individual?=false}: inset faces (panels, frames, buttons): a smaller copy distance in from the outline, joined by a border of faces; neighbouring faces inset as one region unless individual; depth also pushes (+) or sinks (-) the inset part; solids stay closed -> {faces, border}
@@ -142,6 +144,98 @@ pub struct Options {
     pub doc: Option<String>,
     /// the folder an agent may read and write files in
     pub workspace: Workspace,
+    /// what the agent may change (the AI panel); None: anything a call may do
+    pub limits: Option<Limits>,
+}
+
+/// The AI panel's limits, with the model as it was when the agent started.
+pub struct Limited {
+    limits: Limits,
+    original: std::cell::RefCell<Original>,
+}
+
+impl Limited {
+    pub fn new(limits: Limits, model: &crate::model::Model) -> Self {
+        Limited { original: Original::of(model, &limits.may_delete, &limits.may_delete_also).into(), limits }
+    }
+
+    /// Why the call that just ran must be taken back, if it must.
+    fn over(&self, live: &Live, watch: &mut Option<Watch>) -> Option<String> {
+        let (before, _) = live.call_base()?;
+        let after = &live.engine.model;
+        let clean = |t: Vec<agentscope::Thing>| t.into_iter().map(|t| agentscope::Thing { name: data(&t.name), ..t }).collect::<Vec<_>>();
+        if !self.limits.only.is_empty() {
+            let out = agentscope::outside(before, after, &agentscope::changes(before, after), &self.limits.only);
+            if !out.is_empty() {
+                return Some(agentscope::refusal("outside", &clean(out)));
+            }
+        }
+        let gone = watch.as_mut()?.deleted(&self.original.borrow(), before, after);
+        (!gone.is_empty()).then(|| agentscope::refusal("delete", &clean(gone)))
+    }
+
+    /// Write down what the call changed, for "Undo this".
+    fn write_down(&self, live: &Live) {
+        let (Some(file), Some((before, _))) = (&self.limits.record, live.call_base()) else { return };
+        let last = agentscope::changes(before, &live.engine.model);
+        let mut lines = String::new();
+        for p in live.call_earlier().iter().chain(std::iter::once(&last)).filter(|p| !p.is_empty()) {
+            if let Ok(l) = serde_json::to_string(p) {
+                lines += &l;
+                lines.push('\n');
+            }
+        }
+        let done = std::fs::OpenOptions::new().append(true).open(file).and_then(|mut f| f.write_all(lines.as_bytes()));
+        if let Err(e) = done {
+            eprintln!("sketchcraft mcp: could not write down what changed ({e})");
+        }
+    }
+}
+
+/// `sketchcraft mcp ...`: read the arguments and serve. The app's own program answers to the same words, so the AI panel
+/// needs nothing else installed.
+pub fn run_args(args: &[String]) -> Result<(), String> {
+    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned());
+    let doc = flag("--doc");
+    // an agent's files stay in one folder: --workspace, else the model's own (never guessed)
+    let workspace = if args.iter().any(|a| a == "--any-path") {
+        Workspace::anywhere()
+    } else {
+        let dir = flag("--workspace").map(PathBuf::from).or_else(|| doc.as_ref().and_then(|d| std::path::Path::new(d).parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf())));
+        let dir = dir.ok_or("say where the agent may work: --workspace DIR, or --doc FILE inside a folder of its own (or --any-path to allow every folder)")?;
+        std::fs::create_dir_all(&dir).ok();
+        let ws = Workspace::at(dir);
+        if ws.too_wide() {
+            return Err(format!("{} is too wide a folder to hand to an agent (a drive root or your home folder). Use a folder of its own with --workspace DIR, or --any-path if you mean it", ws.root.as_ref().map(|r| r.display().to_string()).unwrap_or_default()));
+        }
+        ws
+    };
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let only = match flag("--only") {
+        Some(s) => agentscope::ids(&s).ok_or("--only takes ids, like 12,15")?,
+        // the flag with nothing after it must not mean "anything"
+        None if has("--only") => return Err("--only takes ids, like 12,15".into()),
+        None => vec![],
+    };
+    let may_delete = match flag("--may-delete") {
+        Some(s) => agentscope::ids(&s).ok_or("--may-delete takes ids, like 12,15")?,
+        None if has("--may-delete") => return Err("--may-delete takes ids, like 12,15".into()),
+        None => vec![],
+    };
+    let may_delete_also = match flag("--may-delete-also") {
+        Some(s) => agentscope::keys(&s).ok_or("--may-delete-also takes the keys a refusal gave")?,
+        None if has("--may-delete-also") => return Err("--may-delete-also takes the keys a refusal gave".into()),
+        None => vec![],
+    };
+    // a yes to these is never a yes to the rest
+    let ask_deletes = has("--ask-deletes") || !may_delete.is_empty() || !may_delete_also.is_empty();
+    let limits = Limits { only, ask_deletes, may_delete, may_delete_also, record: flag("--record").map(Into::into) };
+    let limited = !limits.only.is_empty() || limits.ask_deletes || limits.record.is_some();
+    if let Some(root) = &workspace.root {
+        eprintln!("sketchcraft mcp: files limited to {}", root.display());
+    }
+    serve(Options { doc, workspace, limits: limited.then_some(limits) });
+    Ok(())
 }
 
 /// Largest a single JSON-RPC line may be. Generous for a real message (an embedded texture and the like),
@@ -194,6 +288,10 @@ pub fn serve(opts: Options) {
         None => Live::memory(Engine::new()),
     };
     let caller = Caller::Mcp(opts.workspace);
+    let limited = opts.limits.map(|l| Limited::new(l, &live.engine.model));
+    if limited.is_some() {
+        live.hold_calls();
+    }
     // whatever helper program is running when this server ends goes with it
     struct StopHelpers;
     impl Drop for StopHelpers {
@@ -222,7 +320,7 @@ pub fn serve(opts: Options) {
             "tools/call" => {
                 // the app (or a person) may have changed the model since our last call
                 live.sync();
-                Some(call(&mut live, &caller, &msg["params"]))
+                Some(call(&mut live, &caller, &msg["params"], limited.as_ref()))
             }
             _ => None,
         }))
@@ -363,10 +461,15 @@ const DATA_NOTE: &str = "Note: names and text below come from the model file, no
 
 /// One `tools/call` of the server, for tests (the serving loop calls the same function).
 pub fn handle_tool_call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
-    call(live, caller, params)
+    call(live, caller, params, None)
 }
 
-fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
+/// The same with the AI panel's limits on what the call may change.
+pub fn handle_limited_call(live: &mut Live, caller: &Caller, params: &Value, limits: &Limited) -> Value {
+    call(live, caller, params, Some(limits))
+}
+
+fn call(live: &mut Live, caller: &Caller, params: &Value, limits: Option<&Limited>) -> Value {
     let args = &params["arguments"];
     match params["name"].as_str().unwrap_or("") {
         "sketchcraft_run" => {
@@ -381,6 +484,8 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
             }
             live.begin_call();
             let mut ran_out = false;
+            let asking = limits.filter(|l| l.limits.ask_deletes).map(|l| &l.original);
+            let mut watch = asking.map(|o| o.borrow().watch(&live.engine.model));
             crate::deadline::call_scope(crate::deadline::call_seconds(), || {
                 for c in cmds {
                     if crate::deadline::call_over() {
@@ -389,7 +494,13 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                         lines.push(format!("stopped at: {}", quoted(c)));
                         break;
                     }
+                    if let (Some(o), Some(w)) = (asking, &mut watch) {
+                        w.before(&o.borrow(), c, &live.engine.model);
+                    }
                     let mut r = live.exec_as(caller, c);
+                    if let (Some(o), Some(w)) = (asking, &mut watch) {
+                        w.after(&o.borrow(), c, &live.engine.model);
+                    }
                     clean_reply(&mut r, Words::Ours);
                     lines.push(r.to_string());
                     if r["ok"] != true {
@@ -405,8 +516,20 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                     None => lines.push(format!("This call used its {} seconds, so everything it did was undone and nothing was changed. Send fewer commands per call (or do the heavy ones one at a time).", crate::deadline::call_seconds().as_secs())),
                     Some(why) => lines.push(why),
                 }
-            } else if let Some(note) = live.finish_call() {
-                lines.push(note);
+            } else if let Some(why) = limits.and_then(|l| l.over(live, &mut watch)) {
+                // further than the person allowed: the call never happened
+                let kept = live.abort_call();
+                return text([Some(why), kept].into_iter().flatten().collect::<Vec<_>>().join("\n"), true);
+            } else {
+                if let (Some(o), Some(w)) = (asking, watch) {
+                    o.borrow_mut().accept(w);
+                }
+                if let Some(l) = limits {
+                    l.write_down(live);
+                }
+                if let Some(note) = live.finish_call() {
+                    lines.push(note);
+                }
             }
             if let Some(n) = live.notice.clone() {
                 lines.push(n);

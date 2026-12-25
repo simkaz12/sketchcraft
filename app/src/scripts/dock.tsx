@@ -1,6 +1,7 @@
 // Scripts (#786): the workbench along the bottom of the model. My scripts at the left, the code in the middle, what the last
 // run said under it. The script's values are fields in the right panel (ScriptValues), or at the dock's right end in a
 // layout whose right panel has no tabs.
+import { rootPlacements } from "../editcontext";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { confirm } from "../ask";
@@ -188,7 +189,7 @@ export function ScriptsDock({ scene, sel, runner, values, showValues, reloadPlug
   const [saving, setSaving] = useState(false);
 
   // one object picked, and it carries a script: the same one is shown at once; one that differs (or isn't here) waits for a click
-  const picked = sel.instances.length === 1 && !sel.groups.length ? scene?.instances.find((i) => i.id === sel.instances[0]) : undefined;
+  const picked = sel.instances.length === 1 && !sel.groups.length ? rootPlacements(scene).find((i) => i.id === sel.instances[0]) : undefined;
   const from = carried(picked);
   const same = from && state.list.find((s) => s.code.trim() === from.code.trim() && s.lang === from.lang);
   const pickedId = picked?.id;

@@ -61,9 +61,12 @@ fn blueprint_trace_installs_from_its_folder_with_its_sample_and_needs_the_new_co
     let s = run(&mut e, json!({"cmd":"plugin_sample","id": id, "name": "sample-plan.png"}));
     assert_eq!(s["ok"], true, "{s}");
     // ...and it is the picture the tracer reads: the traced plan is the sample house
+    // (the gap below the stairs is a way through, not a fifth window)
     let t = run(&mut e, json!({"cmd":"trace_plan","data": s["data"], "scale": 80}));
     assert_eq!(t["ok"], true, "{t}");
-    assert_eq!((t["walls"].as_array().unwrap().len(), t["doors"].as_array().unwrap().len(), t["windows"].as_array().unwrap().len(), t["stairs"].as_array().unwrap().len()), (8, 4, 5, 1));
+    assert_eq!((t["walls"].as_array().unwrap().len(), t["doors"].as_array().unwrap().len(), t["windows"].as_array().unwrap().len(), t["stairs"].as_array().unwrap().len()), (8, 4, 4, 1));
+    let ways: Vec<f64> = t["passages"].as_array().unwrap().iter().map(|o| o["x"].as_f64().unwrap()).collect();
+    assert!(ways.len() == 1 && (ways[0] - 200.0).abs() < 5.0, "{t}");
     // a plugin may run the commands it needs
     for c in ["trace_plan", "floorplan_build", "check", "begin_group", "end_group", "polygon", "texture", "paint", "opacity", "tag", "lock", "delete"] {
         assert!(sketchcraft::policy::permits(&sketchcraft::policy::Caller::Plugin, c), "{c}");

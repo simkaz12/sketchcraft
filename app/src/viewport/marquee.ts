@@ -1,3 +1,4 @@
+import { selectable, type Selectable } from "../editcontext";
 import type { Matrix4 } from "three";
 import type { Scene } from "../engine";
 import type { Sel } from "../selection";
@@ -12,19 +13,15 @@ export interface MarqueeRect {
 }
 
 type Target = { kind: keyof Sel; id: number };
-type MarqueeScene = Pick<Scene,
-  "groups" | "instances" | "faces" | "edgeList" | "edges" | "edgeIds" |
-  "positions" | "triFace" | "editPositions" | "editTriFace" | "editing" | "activeGroup" | "tags"
->;
+type MarqueeScene = Selectable & Pick<Scene, "faces" | "tags">;
 
 /** What a rectangle selects: what each triangle and edge of the scene counts for here (the group it is in, at the level
  *  being edited), and then which of those the rectangle takes (the maths is viewmath/src/marquee.rs). */
-export function selectMarquee(scene: MarqueeScene, viewProjection: Matrix4, rect: MarqueeRect, crossing: boolean): Sel {
-  const editing = scene.editing != null;
+export function selectMarquee(whole: MarqueeScene, viewProjection: Matrix4, rect: MarqueeRect, crossing: boolean): Sel {
+  const scene = selectable(whole);
   const groups = new Map(scene.groups.map((group) => [group.id, group]));
   const groupTargets = new Map<number, Target | undefined>();
   const targetFor = (kind: keyof Sel, id: number, parent: number | null): Target | undefined => {
-    if (editing) return parent == null ? { kind, id } : { kind: "groups", id: parent };
     if (parent === scene.activeGroup) return { kind, id };
     if (parent == null) return undefined;
     if (!groupTargets.has(parent)) {
@@ -47,9 +44,7 @@ export function selectMarquee(scene: MarqueeScene, viewProjection: Matrix4, rect
   };
   const faces = new Map(scene.faces.filter((face) => !face.hidden).map((face) => [face.id, targetFor("faces", face.id, face.group)]));
   const edges = new Map(scene.edgeList.filter((edge) => !edge.soft).map((edge) => [edge.id, targetFor("edges", edge.id, edge.group)]));
-  const instances = new Map(editing ? [] : scene.instances.map((instance) => [instance.id, targetFor("instances", instance.id, instance.parent)]));
-  const positions = editing ? scene.editPositions : scene.positions;
-  const triangleOwners = editing ? scene.editTriFace : scene.triFace;
+  const instances = new Map(scene.instances.map((instance) => [instance.id, targetFor("instances", instance.id, instance.parent)]));
   // the things that may be selected, each once, in the order they are met
   const things: Target[] = [];
   const places = new Map<string, number>();
@@ -69,12 +64,8 @@ export function selectMarquee(scene: MarqueeScene, viewProjection: Matrix4, rect
     for (let i = 0; i < ids.length; i++) out[i] = i && ids[i] === ids[i - 1] ? out[i - 1] : place(target(ids[i]));
     return out;
   };
-  const pieces: Pieces[] = [{ corners: 3, xyz: positions, owners: owners(triangleOwners, (id) => faces.get(id) ?? instances.get(id)) }];
-  if (editing) {
-    pieces.push({ corners: 2, xyz: scene.edgeList.flatMap((e) => [...e.a, ...e.b]), owners: owners(scene.edgeList.map((e) => e.id), (id) => edges.get(id)) });
-  } else {
-    pieces.push({ corners: 2, xyz: scene.edges, owners: owners(scene.edgeIds, (id) => edges.get(id) ?? instances.get(id)) });
-  }
+  const pieces: Pieces[] = [{ corners: 3, xyz: scene.positions, owners: owners(scene.triFace, (id) => faces.get(id) ?? instances.get(id)) }];
+  pieces.push({ corners: 2, xyz: scene.edges, owners: owners(scene.edgeIds, (id) => edges.get(id) ?? instances.get(id)) });
   const sel: Sel = { faces: [], edges: [], groups: [], instances: [] };
   marqueeTakes(viewProjection.elements, rect, crossing, things.length, pieces).forEach((taken, i) => taken && sel[things[i].kind].push(things[i].id));
   return sel;

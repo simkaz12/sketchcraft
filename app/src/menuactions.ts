@@ -218,7 +218,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("edit.growsel", () => c.edit.grow(false), model && (sel.faces > 0 || sel.edges > 0));
   add("edit.shrinksel", () => c.edit.grow(true), model && (sel.faces > 0 || sel.edges > 0));
   add("edit.group", c.edit.group, model && (sel.faces > 0 || sel.groups + sel.instances > 1));
-  add("edit.makecomponent", c.edit.component, model && (sel.faces > 0 || sel.groups > 0));
+  add("edit.makecomponent", c.edit.component, model && (sel.faces > 0 || sel.groups > 0 || sel.instances > 0));
   add("edit.explode", c.edit.explode, model && sel.instances > 0);
   add("edit.hide", c.edit.hide, model && has);
   add("edit.unhide", c.edit.unhide);

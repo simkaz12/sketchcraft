@@ -304,7 +304,7 @@ await story('the Model panel: a modeler\'s panel, typed values', async () => {
   const panel = p.locator('.model-transform');
   check((await panel.count()) === 1, 'click the block: the right panel shows its Transform');
   check((await p.locator('.model-paint[open]').count()) === 0, 'paint and textures are folded away (Model is for modeling)');
-  const field = (row, axis) => p.locator('.model-transform .channels .channel').nth(row * 3 + 'XYZ'.indexOf(axis)).locator('input');
+  const field = (row, axis) => p.locator('.model-transform .channels .channel').nth(row * 3 + (row > 1 ? 1 : 0) + 'XYZ'.indexOf(axis)).locator('input');
   const box = async () => {
     const s = await scene();
     const pts = s.faces.flatMap((f) => f.outer);
@@ -332,7 +332,13 @@ await story('the Model panel: a modeler\'s panel, typed values', async () => {
   await field(0, 'X').press('Enter');
   b = await settle((b) => near(b[0][0], 2, 0.002));
   check(near(b[0][0], 2, 0.002), `Position X "2" Enter: its corner moves to x = 2 (${b[0][0].toFixed(3)})`);
-  await field(2, 'Z').fill('90');
+  // the same wait before the turn: the panel shows the new position, and the 90 is still there when Enter is pressed
+  await p.waitForFunction(() => (document.querySelectorAll('.model-transform .channels .channel input')[0]?.value ?? '').startsWith('2'), null, { timeout: 10000 }).catch(() => {});
+  for (let i = 0; i < 5; i++) {
+    await field(2, 'Z').fill('90');
+    await wait(100);
+    if ((await field(2, 'Z').inputValue()).startsWith('90')) break;
+  }
   await field(2, 'Z').press('Enter');
   b = await settle((b) => near(b[0][1] - b[0][0], 0.5, 0.003));
   check(near(b[0][1] - b[0][0], 0.5, 0.003) && near(b[1][1] - b[1][0], 1, 0.003), `Turn Z "90" Enter: a quarter turn (now ${(b[0][1] - b[0][0]).toFixed(2)} by ${(b[1][1] - b[1][0]).toFixed(2)})`);

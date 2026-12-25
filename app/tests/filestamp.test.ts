@@ -2,7 +2,7 @@
 // remembered file, and a late reply that must not land on another document.
 import { describe, expect, it } from "vitest";
 import type { Reply } from "../src/engine";
-import { autosaveFile, DocFile, fileName, readStoredStamp, replyStamp, samePath, saveOutcome, storedStamp, UNKNOWN } from "../src/filestamp";
+import { autosaveFile, DocFile, fileName, giveBackModel, readStoredStamp, replyStamp, samePath, saveOutcome, startEmpty, storedStamp, UNKNOWN } from "../src/filestamp";
 
 function memory() {
   const m = new Map<string, string>();
@@ -306,5 +306,91 @@ describe("the autosave of the document's own file", () => {
     const e = engine({ ok: true, stamp: "v2:6:6:6:6" });
     expect(await autosaveFile(d, gen, e.save)).toEqual({ saved: false, tell: null });
     expect(e.sent.length).toBe(0);
+  });
+});
+
+describe("a file that fails to open as a new model", () => {
+  it("gives the previous model back, with its file name and stamp", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    expect(doc.path).toBeNull();
+    const sent: string[] = [];
+    const ok = await giveBackModel(async (c) => (sent.push(String(c.cmd)), { ok: true }), swap);
+    expect(ok).toBe(true);
+    expect(sent).toEqual(["undo"]);
+    expect(doc.path).toBe("/models/house.sketchcraft");
+    expect(doc.stamp).toBe("stamp-1");
+  });
+
+  it("leaves a window that another open has taken since alone", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    doc.detach();
+    const sent: string[] = [];
+    expect(await giveBackModel(async (c) => (sent.push(String(c.cmd)), { ok: true }), swap)).toBe(false);
+    expect(sent).toEqual([]);
+    expect(doc.path).toBeNull();
+  });
+
+  it("undoes only while the model is still at the revision the failed import left, so a step of somebody else is not taken back", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    const sent: Record<string, unknown>[] = [];
+    let rev = 5;
+    const run = async (c: Record<string, unknown>) => (sent.push(c), c.if_rev !== undefined && c.if_rev !== rev ? { ok: false } : { ok: true });
+    rev = 6; // somebody else's step landed after the import failed
+    expect(await giveBackModel(run, swap, 5)).toBe(false);
+    expect(sent).toEqual([{ cmd: "undo", if_rev: 5 }]);
+    expect(doc.path).toBeNull();
+    // and when nothing landed, the model comes back
+    const swap2 = new DocFile(true, null);
+    swap2.replace("/models/house.sketchcraft", "stamp-1");
+    expect(await giveBackModel(run, swap2.detach(), 6)).toBe(true);
+    expect(swap2.path).toBe("/models/house.sketchcraft");
+  });
+
+  it("never puts the old file's name on another model: a step that lands DURING the import stops the old model coming back", async () => {
+    const steps: string[] = ["house"];
+    let rev = 1;
+    const run = async (c: Record<string, unknown>) => {
+      if (c.cmd === "undo") {
+        if (c.if_rev !== undefined && c.if_rev !== rev) return { ok: false, rev };
+        steps.pop();
+      } else steps.push(String(c.cmd));
+      return { ok: true, rev: ++rev };
+    };
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const empty = await startEmpty(run, doc.detach());
+    await run({ cmd: "somebody else's box" }); // while the damaged file is being read
+    expect(await empty!.failed()).toBe(false);
+    expect(steps).toEqual(["house", "new", "somebody else's box"]);
+    expect(doc.path).toBeNull(); // the next autosave must not write this over the house
+    // nothing landed: the house is back, with its file
+    const doc2 = new DocFile(true, null);
+    doc2.replace("/models/house.sketchcraft", "stamp-1");
+    steps.length = 1;
+    const again = await startEmpty(run, doc2.detach());
+    expect(await again!.failed()).toBe(true);
+    expect(steps).toEqual(["house"]);
+    expect(doc2.path).toBe("/models/house.sketchcraft");
+  });
+
+  it("keeps the file when an empty model could not be started", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    expect(await startEmpty(async () => ({ ok: false }), doc.detach())).toBeNull();
+    expect(doc.path).toBe("/models/house.sketchcraft");
+  });
+
+  it("does not claim the file when the engine had nothing to undo", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    expect(await giveBackModel(async () => ({ ok: false }), swap)).toBe(false);
+    expect(doc.path).toBeNull();
   });
 });

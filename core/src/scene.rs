@@ -5,6 +5,7 @@
 
 use crate::geom;
 use crate::components::Only;
+use crate::editing::{Editing, Opened};
 use crate::model::Model;
 use serde_json::{json, Value};
 
@@ -526,7 +527,7 @@ fn edge_row(m: &Model, id: u32, e: &crate::model::Edge, t: glam::DMat4) -> EdgeR
 
 /// Names an HDRI picture for the window, which asks for its data (`hdri_info`) only when the name changes: its size and a
 /// sample of its text (a few hundred bytes spread through it), not a pass over megabytes on every scene.
-fn hdri_id(data: &str) -> String {
+pub(crate) fn hdri_id(data: &str) -> String {
     const SAMPLES: usize = 256;
     let step = (data.len() / SAMPLES).max(1);
     let sum = data.as_bytes().iter().step_by(step).fold(0u64, |h, b| h.wrapping_mul(0x100_0000_01b3).wrapping_add(*b as u64 + 1));
@@ -538,7 +539,7 @@ fn hdri_id(data: &str) -> String {
 /// and edge lists, saved views, location, file name or notices).
 pub fn viewer_bytes(root: &Model) -> Vec<u8> {
     const KEEP: [&str; 5] = ["instanced", "textures", "figures", "units", "materials"];
-    const DROP_ARRAYS: [&str; 4] = ["seams", "ghostEdges", "editPositions", "editTriFace"];
+    const DROP_ARRAYS: [&str; 8] = ["seams", "ghostEdges", "editPositions", "editTriFace", "insidePositions", "insideTriOwner", "insideEdges", "insideEdgeIds"];
     let (head, mut bulk) = build_parts_binary(root, None);
     bulk.faces.clear();
     bulk.edges.clear();
@@ -558,28 +559,31 @@ pub fn viewer_bytes(root: &Model) -> Vec<u8> {
     bulk.encode(Value::Object(small))
 }
 
-/// `ctx`: a component definition being edited. Its geometry is then listed
-/// in `faces` (editable), placed at the first instance's transform.
-pub fn build(root: &Model, ctx: Option<u32>) -> Value {
-    let (mut out, bulk) = build_parts(root, ctx);
+/// `at`: what is being edited, as a path of placements or a definition. Its geometry is then listed
+/// in `faces` (editable), placed at that placement's transform.
+pub fn build<'a>(root: &Model, at: impl Into<Editing<'a>>) -> Value {
+    let (mut out, bulk) = build_parts(root, at);
     bulk.into_json(&mut out);
     out
 }
 
 /// The scene without its big arrays, and the arrays (see `Bulk`): every placement expanded to triangles, the same
 /// as the JSON scene.
-pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
-    build_parts_with(root, ctx, false)
+pub fn build_parts<'a>(root: &Model, at: impl Into<Editing<'a>>) -> (Value, Bulk) {
+    build_parts_with(root, at, false)
 }
 
 /// The scene for the viewport as bytes: a component placed many times is sent once with its placements (`instancing`).
-pub fn build_parts_binary(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
-    build_parts_with(root, ctx, instancing_on())
+pub fn build_parts_binary<'a>(root: &Model, at: impl Into<Editing<'a>>) -> (Value, Bulk) {
+    build_parts_with(root, at, instancing_on())
 }
 
 /// `instancing`: send a component that is placed `MIN_INSTANCES` times or more as its geometry once and a transform for
 /// each placement (see `plan_instancing`), leaving those placements out of the lists of triangles and lines.
-pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Value, Bulk) {
+pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing: bool) -> (Value, Bulk) {
+    let at = at.into();
+    let opened = at.open(root);
+    let ctx = opened.component;
     // too heavy to draw: the model stays open and its own list entries are still sent, but none of its expanded geometry
     let too_heavy = root.expanded_triangles().ok().filter(|&n| n > MAX_SCENE_TRIANGLES);
     // face-me figures are drawn on their own (the viewer turns them to the camera)
@@ -599,11 +603,8 @@ pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Va
     }
 
     // editable faces: top level, or the definition being edited (in world space)
-    let (m, t) = match ctx.and_then(|d| root.definitions.get(&d).map(|def| (d, def))) {
-        Some((d, def)) => {
-            let t = root.instances.values().find(|i| i.def == d).map(|i| i.transform).unwrap_or_default();
-            (&*def.model, t)
-        }
+    let (m, t) = match ctx.and_then(|d| root.definitions.get(&d)) {
+        Some(def) => (&*def.model, opened.transform),
         None => (root, glam::DMat4::IDENTITY),
     };
     let mirrored = t.determinant() < 0.0;
@@ -625,9 +626,10 @@ pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Va
             }
         }
     }
+    let inside = if ctx.is_some() && too_heavy.is_none() { Inside::pick_lists(root, m, t) } else { Inside::default() };
     let edge_refs: Vec<(&u32, &crate::model::Edge)> = m.edges.iter().collect();
     let edge_list: Vec<EdgeRow> = crate::par::map(&edge_refs, 4096, |&(&id, e)| edge_row(m, id, e, t));
-    let mut out = rest_of_scene(root, ctx, m, t, &tris.textures, &fig_tris, &figs, &segs.style_table, too_heavy);
+    let mut out = rest_of_scene(root, at, &opened, m, &tris.textures, &fig_tris, &figs, &segs.style_table, too_heavy);
     if !groups.is_empty() {
         out["instanced"] = json!(groups.iter().map(|g| json!({"def": g.def, "count": g.ids.len(), "tris": g.tris.tri_face.len(), "edges": g.segs.edges.len() / 6, "soft": g.segs.soft_edges.len() / 6})).collect::<Vec<_>>());
     }
@@ -664,8 +666,40 @@ pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Va
         ("vcolors", Arr::F32(if any_vcol { vcolors } else { Vec::new() }, 1e-3)),
         ("editPositions", Arr::F32(edit_pos, 0.0)),
         ("editTriFace", Arr::U32(edit_tri)),
+        ("insidePositions", Arr::F32(inside.positions, 1e-5)),
+        ("insideTriOwner", Arr::U32(inside.tri_owner)),
+        ("insideEdges", Arr::F32(inside.edges, 1e-5)),
+        ("insideEdgeIds", Arr::U32(inside.edge_ids)),
     ];
     (out, Bulk { arrays, faces, edges: edge_list, layout, instanced: groups })
+}
+
+#[derive(Default)]
+struct Inside {
+    positions: Vec<f32>,
+    tri_owner: Vec<u32>,
+    edges: Vec<f32>,
+    edge_ids: Vec<u32>,
+}
+
+impl Inside {
+    fn pick_lists(root: &Model, open: &Model, t: glam::DMat4) -> Self {
+        let mut lists = Inside::default();
+
+        for f in open.faces_placed_in(root, t) {
+            for triangle in geom::triangulate(&f.outer, &f.holes, f.normal) {
+                lists.positions.extend(triangle.iter().flat_map(|p| [p.x as f32, p.y as f32, p.z as f32]));
+                lists.tri_owner.push(f.owner);
+            }
+        }
+
+        for e in open.edges_placed_in(root, t).iter().filter(|e| !e.soft) {
+            lists.edges.extend([e.a.x, e.a.y, e.a.z, e.b.x, e.b.y, e.b.z].map(|v| v as f32));
+            lists.edge_ids.push(e.owner);
+        }
+
+        lists
+    }
 }
 
 // ---- instancing (#33) ---------------------------------------------------------------------------------------------
@@ -776,27 +810,52 @@ fn plan_instancing(root: &Model) -> Option<(std::collections::HashSet<u32>, Vec<
     (!groups.is_empty()).then_some((except, groups))
 }
 
-/// Everything in a scene but its triangles, lines, faces and edges: the model's groups, placements, components, tags,
-/// guides and the rest of the small things.
-#[allow(clippy::too_many_arguments)]
-fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, textures: &[Value], fig_tris: &FigTris, figs: &Figures, style_table: &[crate::draft::ir::Pen], too_heavy: Option<usize>) -> Value {
+fn group_rows(m: &Model) -> Vec<Value> {
     // faces per group in one pass (a count per group would scan every face for every group)
     let mut face_counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
-    for f in root.faces.values() {
+    for f in m.faces.values() {
         if let Some(g) = f.group {
             *face_counts.entry(g).or_default() += 1;
         }
     }
-    let groups: Vec<Value> = root
-        .groups
+
+    m.groups
         .iter()
         .map(|(id, g)| json!({"id": id, "name": g.name, "tag": g.tag, "hidden": g.hidden, "parent": g.parent, "locked": g.locked, "faces": face_counts.get(id).copied().unwrap_or(0), "ownAxes": g.axes.is_some()}))
-        .collect();
-    let instances: Vec<Value> = root
-        .instances
+        .collect()
+}
+
+fn instance_rows(root: &Model, m: &Model, t: glam::DMat4) -> Vec<Value> {
+    m.instances
         .iter()
-        .map(|(id, i)| json!({"id": id, "name": i.name, "component": i.def, "tag": i.tag, "hidden": i.hidden, "parent": i.parent, "transform": i.transform.to_cols_array(), "attrs": i.attrs, "faceMe": root.definitions.get(&i.def).is_some_and(|d| d.face_me), "ownAxes": root.definitions.get(&i.def).is_some_and(|d| d.model.axes.is_some())}))
-        .collect();
+        .map(|(id, i)| json!({"id": id, "name": i.name, "component": i.def, "tag": i.tag, "hidden": i.hidden, "parent": i.parent, "transform": (t * i.transform).to_cols_array(), "attrs": i.attrs, "faceMe": root.definitions.get(&i.def).is_some_and(|d| d.face_me), "ownAxes": root.definitions.get(&i.def).is_some_and(|d| d.model.axes.is_some())}))
+        .collect()
+}
+
+fn path_rows(root: &Model, at: Editing, depth: usize) -> Vec<Value> {
+    let Editing::Path(path) = at else { return Vec::new() };
+    let mut model = root;
+    let mut rows = Vec::new();
+
+    for id in path.iter().take(depth) {
+        let Some(instance) = model.instances.get(id) else { break };
+        let Some(definition) = root.definitions.get(&instance.def) else { break };
+        let name = if instance.name.is_empty() { &definition.name } else { &instance.name };
+        rows.push(json!({"id": id, "name": name}));
+        model = &definition.model;
+    }
+
+    rows
+}
+
+/// Everything in a scene but its triangles, lines, faces and edges: the model's groups, placements, components, tags,
+/// guides and the rest of the small things.
+#[allow(clippy::too_many_arguments)]
+fn rest_of_scene(root: &Model, at: Editing, opened: &Opened, m: &Model, textures: &[Value], fig_tris: &FigTris, figs: &Figures, style_table: &[crate::draft::ir::Pen], too_heavy: Option<usize>) -> Value {
+    let ctx = opened.component;
+    let t = if ctx.is_some() { opened.transform } else { glam::DMat4::IDENTITY };
+    let groups = group_rows(root);
+    let instances = instance_rows(root, root, glam::DMat4::IDENTITY);
     // placements per component, in the model and inside other components, counted in one pass each
     let mut placed_top: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     for i in root.instances.values() {
@@ -832,7 +891,7 @@ fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, text
         "sections": root.sections,
         "activeSection": root.active_sections.first(),
         "activeSections": root.active_sections,
-        "axes": axes_shown(root, ctx),
+        "axes": axes_shown(root, opened),
         "clouds": clouds,
         "textures": textures,
         "materials": root.materials.iter().map(|(name, m)| json!({
@@ -887,6 +946,11 @@ fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, text
     });
     // (set apart from the big literal above: json! stops expanding past a recursion limit)
     out["modelAxes"] = model_axes;
+    out["inside"] = match ctx {
+        Some(_) => json!({"groups": group_rows(m), "instances": instance_rows(root, m, t), "activeGroup": m.active_group}),
+        None => Value::Null,
+    };
+    out["editPath"] = json!(path_rows(root, at, opened.components.len()));
     if let Some(n) = too_heavy {
         out["tooHeavy"] = json!({"triangles": n, "limit": MAX_SCENE_TRIANGLES});
         out["notice"] = json!(root.too_heavy_to_draw_text(n, MAX_SCENE_TRIANGLES));
@@ -927,10 +991,10 @@ fn ghost_edges(root: &Model) -> Vec<f32> {
 
 /// The drawing axes the person draws on now, in world space (#266): inside a component, its own (or its frame);
 /// inside a group, the nearest one with its own; else the model's. Null: the world's.
-fn axes_shown(root: &Model, ctx: Option<u32>) -> Option<[[f64; 3]; 3]> {
-    let Some((d, def)) = ctx.and_then(|d| root.definitions.get(&d).map(|def| (d, def))) else { return root.axes_here() };
+fn axes_shown(root: &Model, opened: &Opened) -> Option<[[f64; 3]; 3]> {
+    let Some(def) = opened.component.and_then(|d| root.definitions.get(&d)) else { return root.axes_here() };
     // where the component is drawn while it is open (the same placement `build` draws it at)
-    let t = root.instances.values().find(|i| i.def == d).map(|i| i.transform).unwrap_or_default();
+    let t = opened.transform;
     let local = def.model.axes_here().unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
     crate::model::axes_through(t, local).or(root.axes)
 }
@@ -942,7 +1006,7 @@ pub fn context_head(root: &Model) -> Value {
         "activeGroup": root.active_group,
         "editing": Value::Null,
         "editTransform": glam::DMat4::IDENTITY.to_cols_array(),
-        "axes": axes_shown(root, None),
+        "axes": axes_shown(root, &Editing::Component(None).open(root)),
     })
 }
 
@@ -1266,7 +1330,8 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
     }
     let faces: Vec<FaceRow> = face_add.iter().filter_map(|id| now.faces.get(id).map(|f| face_row(now, *id, f, glam::DMat4::IDENTITY, false))).collect();
     let edges: Vec<EdgeRow> = edge_add.iter().filter_map(|id| now.edges.get(id).map(|e| edge_row(now, *id, e, glam::DMat4::IDENTITY))).collect();
-    let mut scene = rest_of_scene(now, None, now, glam::DMat4::IDENTITY, &[], &fig_tris, &figs, &[], None);
+    let root_open = Editing::Component(None);
+    let mut scene = rest_of_scene(now, root_open, &root_open.open(now), now, &[], &fig_tris, &figs, &[], None);
     scene["delta"] = json!({"tris": tri_ops, "edges": edge_ops, "soft": soft_ops, "removeFaces": face_remove, "removeEdges": edge_remove});
     let arrays = vec![
         ("positions", Arr::F32(tris.positions, 1e-5)),

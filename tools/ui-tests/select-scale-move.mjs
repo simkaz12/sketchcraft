@@ -3,6 +3,7 @@
 // handles to scale it with; and a component I move goes back for a moment before it lands."
 //   SKETCHCRAFT_ENGINE=wasm SKETCHCRAFT_DEV_PORT=8091 node tools/ui-tests/select-scale-move.mjs
 // SHOTS=<dir> also saves screenshots.
+import { IN_PAGE_ENGINE } from '../demos/lib.mjs';
 import { feel } from './feel-lib.mjs';
 
 const { p, X, scene, camera, px, click, key, type, fresh, story, check, near, until, wait, done } = await feel();
@@ -168,6 +169,27 @@ await story('a moved component never goes back to its old place', async () => {
   check(!log.some((l) => !l.done && !l.ghost), `no frame without it (${log.filter((l) => !l.done && !l.ghost).length})`);
   check(!log.at(-1).ghost, 'and the ghost is gone afterwards');
   check(near(size(await scene())[0][0], 2, 0.06), 'it is where it was put');
+});
+
+// a plugin can pick what it made while a slow machine is still fetching the first scene: asking for that selection's box
+// threw while the window was drawing, which put the error page in place of the whole app
+if (!IN_PAGE_ENGINE) await story('something picked before the first scene arrives', async () => {
+  await fresh(() => part('group'));
+  const group = (await scene()).groups[0].id;
+  let release;
+  const held = new Promise((r) => (release = r));
+  await p.route(/\/scene(\.bin)?(\?|$)/, async (r) => (await held, await r.continue()));
+  await p.reload();
+  await p.waitForFunction(() => window.__sketchcraftLive?.current && window.__sketchcraftView?.current);
+  check(await p.evaluate(() => !window.__sketchcraftLive.current.scene), 'the window has no scene yet');
+  await p.evaluate((g) => window.__sketchcraftLive.current.setSel({ faces: [], edges: [], groups: [g], instances: [] }), group);
+  await wait(300);
+  release();
+  const there = await p.waitForFunction(() => window.__sketchcraftLive.current.scene, null, { timeout: 8000 }).then(() => true, () => false);
+  await wait(500);
+  check(there && (await p.locator('.viewport canvas').count()) > 0, 'the app is still there when the scene comes');
+  check((await picked()).groups[0] === group, 'and the group is still picked');
+  await p.unrouteAll({ behavior: 'wait' });
 });
 
 await done();

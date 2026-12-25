@@ -1,4 +1,3 @@
-import { useLocale } from "./locale";
 // File › Restore from backup…: the model's earlier copies, newest first. Restoring is one undo step
 // (and the model it replaces is kept as a backup first); "Save a copy" leaves the model alone and puts the
 // old version in a Restored folder beside it. Work SketchCraft set aside (a plugin run another program cut
@@ -6,6 +5,8 @@ import { useLocale } from "./locale";
 
 import { useEffect, useState } from "react";
 import { exec, type Reply } from "./engine";
+import { Icons } from "./icons";
+import { useLocale } from "./locale";
 import { ago, bytes, cleanItems, type Item } from "./restoreclean";
 import { Sheet } from "./sheet";
 
@@ -77,13 +78,14 @@ export function RestoreDialog({ run, onClose, onToast }: { run: Run; onClose: ()
       <div className="sheet-head">
         <b>{t("restore.title")}</b>
         <span className="muted">{t("restore.versions")}</span>
-        <button className="btn" style={{ marginLeft: "auto" }} onClick={onClose}>
-          {t("restore.close")}
-        </button>
       </div>
-      {problem && <p className="muted">{problem}</p>}
+      {(problem || (items && !items.length)) && (
+        <div className="restore-empty">
+          <Icons.undo />
+          <p>{problem || t("restore.none")}</p>
+        </div>
+      )}
       {!problem && items === null && <p className="muted">{t("restore.loading")}</p>}
-      {items && backups.length === 0 && aside.length === 0 && <p className="muted">{t("restore.none")}</p>}
       {backups.length > 0 && <ul className="restore-list">{backups.map(row)}</ul>}
       {aside.length > 0 && (
         <>
@@ -92,7 +94,7 @@ export function RestoreDialog({ run, onClose, onToast }: { run: Run; onClose: ()
           <ul className="restore-list">{aside.map(row)}</ul>
         </>
       )}
-      <p className="muted small">{t("restore.help")}</p>
+      {!!items?.length && <p className="muted small">{t("restore.help")}</p>}
     </Sheet>
   );
 }

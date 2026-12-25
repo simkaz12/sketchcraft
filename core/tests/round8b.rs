@@ -30,13 +30,11 @@ fn placing_a_component_while_editing_one_says_what_to_do() {
     let f2 = ok(&mut e, json!({"cmd": "rect", "from": [5, 5, 0], "to": [6, 6, 0]}))["face"].clone();
     let other = ok(&mut e, json!({"cmd": "make_component", "ids": [f2], "name": "Other"}));
     ok(&mut e, json!({"cmd": "edit", "id": inst}));
-    for component in [other["component"].clone(), def] {
-        let r = exec(&mut e, json!({"cmd": "place", "component": component, "at": [10, 0, 0]}));
-        assert_eq!(r["ok"], false, "{r}");
-        let why = r["error"].as_str().unwrap();
-        assert!(why.starts_with("Close the component you're editing first"), "{why}");
-        assert!(!why.contains("no component"), "{why}");
-    }
+    let r = exec(&mut e, json!({"cmd": "place", "component": def, "at": [10, 0, 0]}));
+    assert_eq!(r["ok"], false, "{r}");
+    let why = r["error"].as_str().unwrap();
+    assert!(why.contains("inside itself"), "{why}");
+    ok(&mut e, json!({"cmd": "place", "component": other["component"].clone(), "at": [10, 0, 0]}));
     // closed again, the same placement works
     ok(&mut e, json!({"cmd": "close"}));
     ok(&mut e, json!({"cmd": "place", "component": other["component"].clone(), "at": [10, 0, 0]}));

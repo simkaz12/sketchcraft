@@ -6,12 +6,27 @@ AI program that can start an MCP server can drive it: you use whatever you
 already have. This page gets one connected and gives four things to ask for. How
 the server works and what an agent may do: [AI agents over MCP](mcp.md).
 
+## The AI panel (Claude Code)
+
+With [Claude Code](https://claude.com/claude-code) on your computer and signed in, there is nothing to set up: open the
+**AI** tab in SketchCraft's side panel, choose **Use**, and say what you want.
+
+- Pick something first and only that can change. SketchCraft checks this itself after every step, and puts back a step
+  that touched anything else. The **✕** beside the name lets it work in the whole model.
+- Deleting something you made needs your yes.
+- Each answer shows what changed, and **Undo this** takes back that answer and nothing you did since.
+- What you ask and the model's details go to Claude Code, under your own account with it. SketchCraft adds no account
+  and no key. The panel gives it SketchCraft's tools only: no files, no terminal, none of your other servers.
+
+For any other AI program, connect it yourself:
+
 ## Connect in five steps
 
 1. **Get the CLI.** Download `sketchcraft-cli-<platform>.zip` from the
    [releases](https://github.com/jasonsutter87/sketchcraft/releases/latest), or
    build it with `cargo build --release -p sketchcraft-core` (the binary is
-   `target/release/sketchcraft`).
+   `target/release/sketchcraft`). The installed desktop app answers the same `mcp` arguments, so on a Mac
+   `/Applications/SketchCraft.app/Contents/MacOS/sketchcraft-app` works as the `command` too.
 2. **Find the live model file** the app uses:
    `~/Documents/SketchCraft/live.sketchcraft`, or the path in the
    `SKETCHCRAFT_DOC` environment variable if you set one. That is what `--doc`

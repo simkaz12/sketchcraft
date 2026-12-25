@@ -98,3 +98,78 @@ fn a_push_past_the_far_wall_stops_there_and_opens_it() {
         assert!(closed(&e), "{d}: closed");
     }
 }
+
+/// a window 0.5 m in from the edge of the front of the box, pushed in by 1 m
+fn pocket(e: &mut Engine) -> Value {
+    let front = faces_covering(e, 0.0, 2.0, 1.25)[0];
+    let inner = ok(e, json!({"cmd": "offset", "face": front, "distance": 0.5}))["face"].clone();
+    let b = ok(e, json!({"cmd": "pushpull", "face": inner, "distance": -1.0}))["face"].clone();
+    assert_eq!(faces_covering(e, 1.0, 2.0, 1.25).len(), 1);
+    b
+}
+
+#[test]
+fn a_window_pushed_in_two_goes_opens_too() {
+    // on a phone: box, Offset, then Push/Pull as far as the finger goes, and again
+    for second in [-1.9995, -2.0, -2.5, -9.0] {
+        let mut e = boxed();
+        let b = pocket(&mut e);
+        let r = ok(&mut e, json!({"cmd": "pushpull", "face": b, "distance": second}));
+        assert!(e.model.faces.contains_key(&(r["face"].as_u64().unwrap() as u32)), "{r}");
+        for y in [0.0, 1.0, 3.0, 3.5, 10.0] {
+            assert!(faces_covering(&e, y, 2.0, 1.25).is_empty(), "{second}: a face is left at {y}");
+        }
+        assert_eq!(e.model.faces.len(), 10, "{second}");
+        assert!(closed(&e), "{second}");
+        // one Undo gives the pocket back
+        ok(&mut e, json!({"cmd": "undo"}));
+        assert_eq!((e.model.faces.len(), faces_covering(&e, 1.0, 2.0, 1.25).len()), (11, 1));
+    }
+}
+
+#[test]
+fn a_pocket_pushed_part_way_or_pulled_back_is_still_a_pocket() {
+    for (by, at) in [(-1.0, 2.0), (-1.9, 2.9), (0.5, 0.5)] {
+        let mut e = boxed();
+        let b = pocket(&mut e);
+        ok(&mut e, json!({"cmd": "pushpull", "face": b, "distance": by}));
+        assert_eq!((faces_covering(&e, at, 2.0, 1.25).len(), e.model.faces.len()), (1, 11), "{by}");
+        assert!(closed(&e));
+    }
+}
+
+#[test]
+fn a_door_pushed_in_two_goes_opens_too() {
+    let mut e = boxed();
+    let front = faces_covering(&e, 0.0, 2.0, 1.25)[0];
+    ok(&mut e, json!({"cmd": "line", "points": [[1, 0, 0], [1, 0, 2], [2, 0, 2], [2, 0, 0]]}));
+    let door = faces_covering(&e, 0.0, 1.5, 1.0).into_iter().find(|f| *f != front || !e.model.contains(*f, glam::DVec3::new(3.0, 0.0, 1.0))).unwrap();
+    let b = ok(&mut e, json!({"cmd": "pushpull", "face": door, "distance": -1.0}))["face"].clone();
+    ok(&mut e, json!({"cmd": "pushpull", "face": b, "distance": -5.0}));
+    assert!(faces_covering(&e, 3.0, 1.5, 1.0).is_empty() && faces_covering(&e, 6.0, 1.5, 1.0).is_empty());
+    assert!(closed(&e));
+}
+
+#[test]
+fn the_top_of_a_box_or_a_step_still_slides() {
+    let mut e = boxed();
+    let top = e.model.faces.iter().find(|(&id, _)| e.model.contains(id, glam::DVec3::new(2.0, 1.5, 2.5))).map(|(&id, _)| id).unwrap();
+    ok(&mut e, json!({"cmd": "pushpull", "face": top, "distance": -1.0}));
+    assert_eq!(e.model.faces.len(), 6);
+    assert!(closed(&e));
+}
+
+#[test]
+fn a_step_pushed_down_to_the_floor_leaves_no_gap() {
+    let mut e = boxed();
+    ok(&mut e, json!({"cmd": "line", "points": [[2, 0, 2.5], [2, 3, 2.5]]}));
+    let half = faces_at_top(&e, 1.0);
+    let step = ok(&mut e, json!({"cmd": "pushpull", "face": half, "distance": -1.0}))["face"].clone();
+    e.exec_json(&json!({"cmd": "pushpull", "face": step, "distance": -4.0}).to_string());
+    assert!(closed(&e));
+}
+
+fn faces_at_top(e: &Engine, x: f64) -> u32 {
+    let p = glam::DVec3::new(x, 1.5, 2.5);
+    e.model.faces.keys().copied().find(|&id| e.model.contains(id, p)).unwrap()
+}

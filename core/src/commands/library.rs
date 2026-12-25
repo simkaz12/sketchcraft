@@ -48,6 +48,7 @@ impl Engine {
         if is_detached(&cmd) {
             return run_detached(cmd);
         }
+        let frame = crate::editing::PlacingFrame::of(&self.model, &self.open_path);
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Plugins => crate::plugins::list(),
@@ -57,7 +58,7 @@ impl Engine {
             Command::InstallPlugin { path, data, name, preview, replace } => {
                 let name = name.or_else(|| path.clone());
                 let bytes = match (path, data) {
-                    (Some(p), _) => std::fs::read(&p)?,
+                    (Some(p), _) => crate::safety::read_regular(std::path::Path::new(&p), crate::plugins::MAX_ZIP as u64)?,
                     (None, Some(d)) => {
                         use base64::Engine as _;
                         base64::engine::general_purpose::STANDARD.decode(d.trim().trim_start_matches("data:application/zip;base64,"))?
@@ -95,12 +96,15 @@ impl Engine {
             }
             Command::InsertFile { path, at, rotate } => {
                 let (def, repair) = crate::library::definition_for_reporting(m, &path)?;
-                let mut v = json!({"instance": m.place(def, v3(at), rotate, None)?, "component": def});
+                frame.check(m, def)?;
+                let instance = m.place(def, v3(at), rotate, None)?;
+                frame.settle(m, instance);
+                let mut v = json!({"instance": instance, "component": def});
                 repair.add_to(&mut v);
                 v
             }
             Command::SaveToLibrary { component, name, collection, dir } => {
-                let model = crate::library::standalone(m, component)?;
+                let model = crate::library::standalone(&self.model, component)?;
                 let d = dir.map(std::path::PathBuf::from).unwrap_or_else(crate::library::default_dir);
                 let folder = match collection.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
                     Some(c) => {
@@ -116,7 +120,7 @@ impl Engine {
                 if crate::library::is_protected(&folder, &d) {
                     bail!("that folder is the model's Backups or Plugins folder; the library never writes there");
                 }
-                let base = crate::library::safe(&name.unwrap_or_else(|| m.definitions[&component].name.clone()));
+                let base = crate::library::safe(&name.unwrap_or_else(|| self.model.definitions[&component].name.clone()));
                 let bytes = crate::format::to_string(&model)?;
                 // a new file every time: never over an existing one (create_new also settles a race)
                 let mut k = 1;

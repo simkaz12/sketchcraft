@@ -25,6 +25,16 @@ fn group_info(id: Id, g: &crate::model::Group) -> Value {
 }
 
 impl Engine {
+    fn component_options(&self, id: Id) -> Result<Value> {
+        let open = self.ctx.and_then(|d| self.model.definitions.get(&d));
+        let active = open.map_or(&self.model, |d| &*d.model);
+        let i = active.instances.get(&id).ok_or_else(|| anyhow::anyhow!("{id} is not a component placement"))?;
+
+        let def = self.model.definitions.get(&i.def);
+        let size = Model::placed_box(&self.model, &self.open_path, id).map(|placed| Model::own_size(placed).to_array());
+        Ok(json!({"options": crate::dynamic::options(i, def), "size": size}))
+    }
+
     pub(super) fn run_annotate(&mut self, cmd: Command) -> Result<Value> {
         // the laid-out view is the session's, not the model's (and always of the whole model, never inside `edit`)
         if let Command::LayOutParts { on, ids, gap } = cmd {
@@ -76,6 +86,10 @@ impl Engine {
                 }
             });
         }
+        if let Command::Options { id } = cmd {
+            return self.component_options(id);
+        }
+
         let ctx = self.ctx;
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
@@ -162,6 +176,17 @@ impl Engine {
             Command::ShowView { name } => {
                 let v = m.views.iter().find(|v| v.name == name).cloned().ok_or_else(|| anyhow::anyhow!("no view {name}"))?;
                 m.apply_view(&v);
+                // Scenes share one image. Never apply an old scene's dials to a replacement HDRI.
+                if let (Some(h), Some(saved)) = (&mut m.hdri, v.style.as_ref().and_then(|s| s.pointer("/render/hdri"))) {
+                    if saved["id"].as_str() == Some(crate::scene::hdri_id(&h.data).as_str()) {
+                        if let Some(angle) = saved["rotation"].as_f64() {
+                            h.rotation = angle.rem_euclid(360.0) as f32;
+                        }
+                        if let Some(strength) = saved["strength"].as_f64() {
+                            h.strength = (strength as f32).clamp(0.0, crate::hdri::MAX_STRENGTH);
+                        }
+                    }
+                }
                 serde_json::to_value(&v)?
             }
             Command::SceneState { sun_date, sun_time, active_tag, set_tag } => {
@@ -415,10 +440,6 @@ impl Engine {
                     made.insert(name);
                 }
                 json!({"faces": faces.len(), "materials": made})
-            }
-            Command::Options { id } => {
-                let i = m.instances.get(&id).ok_or_else(|| anyhow::anyhow!("{id} is not a component placement"))?;
-                json!({"options": crate::dynamic::options(i, m.definitions.get(&i.def))})
             }
             Command::Report { path } => {
                 let rows = crate::dynamic::report(m);

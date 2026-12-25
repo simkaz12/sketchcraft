@@ -1,0 +1,20 @@
+{
+  "name": "Furniture",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "Tables, desks, benches, beds and chairs in three clear styles: Shaker (tapered legs, aprons, planked tops), Mid-century (splayed round legs, soft rounded tops) and Modern (black steel, slab tops). Sizes start at what suits people: a dining table 75 cm high, a chair seat 46 cm, a queen mattress 152 x 203 cm, or any size you type. Every part is its own named group (Leg, Apron, Top board, Drawer front, Slat) so Quantities and Cut list read it, edges are really rounded, and woods carry a grain. One group, one Undo.",
+  "commands": [
+    {
+      "id": "furniture-build",
+      "label": "Furniture: build…",
+      "hint": "A table, desk, bench, bed or chair in a Shaker, Mid-century or Modern style",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 9h18l-1.5 3h-15z\"/><path d=\"M5 12l-1 8M19 12l1 8M7 12v5M17 12v5\"/></svg>"
+    },
+    {
+      "id": "furniture-sample",
+      "label": "Furniture: sample",
+      "hint": "A dining table and chair, coffee table, desk, bench and bed side by side"
+    }
+  ]
+}

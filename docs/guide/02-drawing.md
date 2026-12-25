@@ -26,6 +26,13 @@ Type a number and Enter to set how many pieces each stretch between two points i
 smoother, `4` is rougher). The setting stays for the next curve. The result is a chain of edges that is picked,
 offset and followed as one curve, like an arc. One Undo takes it back.
 
+A curve that ends on other lines joins them, and if that closes a flat shape you get a face.
+
+To change a curve, double-click it, or right-click it and choose **Edit curve**. Drag its points, press on the line to
+add one, and press Delete to remove the one you picked. **Sharp corner** makes the picked point a corner, and the curve is
+straight between two corners. Lines and curves joined with **Weld edges** keep the corners where they meet, so you can
+edit one outline that has both.
+
 Agents can draw the same thing with `spline {points, closed?, segments?}`, or draw cubic Bezier curves with
 `bezier {points, closed?, segments?}`, where the points are anchor, handle, handle, anchor (then handle, handle,
 anchor for each next piece).

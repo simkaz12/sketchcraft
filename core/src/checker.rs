@@ -8,8 +8,8 @@
 //! What it reports (see `Model::check` for the exact fields):
 //!
 //! * **parts**: the model is cut into parts: each connected shell of faces (faces that share vertices) inside a group, and
-//!   each placed component. A group with several separate shells gets one part per shell, so a table made of loose boxes
-//!   is five parts. Past `MAX_PARTS` shells the parts are whole groups instead (and `caps.parts_truncated` says so).
+//!   each placed component, with everything placed inside it. A group with several separate shells gets one part per
+//!   shell, so a table made of loose boxes is five parts. Past `MAX_PARTS` shells the parts are whole groups instead (and `caps.parts_truncated` says so).
 //! * **rooms**: every room (a group on the "Rooms" tag with a floor: floorplan_build and Room mode make them): floor area,
 //!   size, level, whether its walls are closed all round, which rooms and the outside it connects to through doorways
 //!   and openings, and whether each room can be reached from an exterior door (levels are joined by stairs).
@@ -27,10 +27,10 @@
 //! * **counts**: groups and components by name, doors and windows placed, stairs and their steps.
 
 use crate::geom;
-use crate::model::{Id, Model};
+use crate::model::{Definition, Id, Instance, Model};
 use crate::rectpoly as rp;
 use anyhow::{bail, Result};
-use glam::DVec3;
+use glam::{DMat4, DVec3};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -152,9 +152,64 @@ struct RoomFacts {
 
 type Run = (Option<usize>, usize, usize);
 
+type Bounds = Option<(DVec3, DVec3)>;
+
+struct PlacedBounds<'a> {
+    root: &'a Model,
+    own: HashMap<*const Model, Bounds>,
+    budget: usize,
+}
+
+impl<'a> PlacedBounds<'a> {
+    fn new(root: &'a Model) -> Self {
+        Self { root, own: HashMap::new(), budget: crate::nesting::MAX_EXPANDED }
+    }
+
+    fn of(&mut self, inst: &Instance, def: &'a Definition) -> Bounds {
+        let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
+        let mut stack: Vec<(&'a Model, DMat4, usize)> = vec![(&def.model, inst.transform, 0)];
+        while let Some((model, t, depth)) = stack.pop() {
+            crate::deadline::poll();
+
+            if let Some((a, b)) = *self.own.entry(model as *const Model).or_insert_with(|| model.bounds()) {
+                for c in 0..8 {
+                    let corner = DVec3::new(
+                        if c & 1 == 0 { a.x } else { b.x },
+                        if c & 2 == 0 { a.y } else { b.y },
+                        if c & 4 == 0 { a.z } else { b.z },
+                    );
+                    let p = t.transform_point3(corner);
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+            }
+
+            if depth >= crate::nesting::MAX_NEST {
+                continue;
+            }
+            for child in model.instances.values() {
+                let hidden = child.hidden || child.parent.is_some_and(|g| model.groups.get(&g).is_some_and(|x| x.hidden));
+                if hidden || self.budget == 0 {
+                    continue;
+                }
+                let found = self.root.definitions.get(&child.def).or_else(|| model.definitions.get(&child.def));
+                if let Some(inner) = found {
+                    self.budget -= 1;
+                    stack.push((&inner.model, t * child.transform, depth + 1));
+                }
+            }
+        }
+        (lo.x <= hi.x).then_some((lo, hi))
+    }
+}
+
 impl Model {
     /// Measured facts about the model, or about `group` and what is inside it. See the module doc. Read-only.
     pub fn check(&self, group: Option<Id>, tolerance: Option<f64>) -> Result<Value> {
+        self.check_in(self, group, tolerance)
+    }
+
+    pub(crate) fn check_in(&self, root: &Model, group: Option<Id>, tolerance: Option<f64>) -> Result<Value> {
         let tol = tolerance.unwrap_or(DEFAULT_TOLERANCE);
         if !(0.0001..=1.0).contains(&tol) {
             bail!("tolerance is between 0.0001 and 1 metre");
@@ -168,7 +223,7 @@ impl Model {
             }
             None => None,
         };
-        let (parts, truncated) = self.check_parts(scope.as_ref());
+        let (parts, truncated) = self.check_parts(root, scope.as_ref());
         crate::deadline::poll();
 
         // ----- sizes --------------------------------------------------------------------------------------------
@@ -212,7 +267,7 @@ impl Model {
         let mut comps: BTreeMap<String, usize> = BTreeMap::new();
         let (mut doors, mut windows) = (0usize, 0usize);
         for i in self.instances.values().filter(|i| in_scope(i.parent) && !i.hidden) {
-            let Some(def) = self.definitions.get(&i.def) else { continue };
+            let Some(def) = root.definitions.get(&i.def) else { continue };
             *comps.entry(def.name.clone()).or_default() += 1;
             match crate::doorwin::sized(def) {
                 Some(("door", ..)) => doors += 1,
@@ -225,7 +280,7 @@ impl Model {
             .filter(|p| p.opening)
             .take(MAX_LISTED)
             .map(|p| {
-                let kind = p.instance.and_then(|i| self.instances.get(&i)).and_then(|i| self.definitions.get(&i.def)).and_then(crate::doorwin::sized).map(|k| k.0).unwrap_or("opening");
+                let kind = p.instance.and_then(|i| self.instances.get(&i)).and_then(|i| root.definitions.get(&i.def)).and_then(crate::doorwin::sized).map(|k| k.0).unwrap_or("opening");
                 let c = (p.min + p.max) / 2.0;
                 json!({"id": p.id(), "kind": kind, "center": v3(c), "size": v3(p.max - p.min), "sill_m": r3(p.min.z)})
             })
@@ -384,7 +439,7 @@ impl Model {
 
     // ----- parts ------------------------------------------------------------------------------------------------
 
-    fn check_parts(&self, scope: Option<&BTreeSet<Id>>) -> (Vec<Part>, bool) {
+    fn check_parts(&self, root: &Model, scope: Option<&BTreeSet<Id>>) -> (Vec<Part>, bool) {
         let live = |g: Option<Id>| match g {
             Some(g) => scope.is_none_or(|s| s.contains(&g)) && !self.groups.get(&g).is_some_and(|x| x.hidden),
             None => scope.is_none(),
@@ -469,18 +524,13 @@ impl Model {
             let flat = (hi - lo).min_element() < 1e-3;
             parts.push(Part { name, faces: s, instance: None, group, min: lo, max: hi, closed: open_edges == 0, open_edges, flat, opening: false });
         }
+        let mut placed = PlacedBounds::new(root);
         for (&id, inst) in &self.instances {
             if inst.hidden || !live(inst.parent) {
                 continue;
             }
-            let Some(def) = self.definitions.get(&inst.def) else { continue };
-            let Some((a, b)) = def.model.bounds() else { continue };
-            let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-            for c in 0..8 {
-                let p = inst.transform.transform_point3(DVec3::new(if c & 1 == 0 { a.x } else { b.x }, if c & 2 == 0 { a.y } else { b.y }, if c & 4 == 0 { a.z } else { b.z }));
-                lo = lo.min(p);
-                hi = hi.max(p);
-            }
+            let Some(def) = root.definitions.get(&inst.def) else { continue };
+            let Some((lo, hi)) = placed.of(inst, def) else { continue };
             let name = if inst.name.is_empty() { def.name.clone() } else { inst.name.clone() };
             parts.push(Part { name, faces: Vec::new(), instance: Some(id), group: inst.parent, min: lo, max: hi, closed: true, open_edges: 0, flat: false, opening: crate::doorwin::sized(def).is_some() });
         }

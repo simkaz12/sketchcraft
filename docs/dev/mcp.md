@@ -58,6 +58,16 @@ person at the keyboard:
   (group names, tags, labels) lose control, direction and invisible characters;
 - every command it runs, read-only ones too, has a time limit, and so does a whole `sketchcraft_run` call (below).
 
+### Limits for one request
+
+The app's AI panel starts the server with these; you can use them too:
+
+- `--only 12,15`: only these groups or component placements may change. A call that changes anything else (another
+  object, a loose line, a material others use, a setting) is put back whole, and the reply says what it touched.
+- `--ask-deletes`: a call that deletes what was there before is put back and the reply says what it would have
+  deleted. What the agent made itself it may delete.
+- `--record file`: writes down what each call changed (the file must exist).
+
 ### Time limits for agents and plugins
 
 One engine-wide limit holds for everything an agent or a plugin asks for (`core/src/deadline.rs`). The person's own

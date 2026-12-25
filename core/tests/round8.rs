@@ -108,12 +108,14 @@ fn import_while_editing_a_component_cannot_make_it_contain_itself() {
     ok(&mut e, json!({"cmd": "edit", "id": made["instance"]}));
     let why = refused(&mut e, json!({"cmd": "import_skp", "data": b64(&modern_skp())}));
     assert!(why.contains("close the component"), "{why}");
-    // making a component inside one is held back for the same reason (its id would collide with the model's own)
     let f2 = ok(&mut e, json!({"cmd": "rect", "from": [5, 5, 0], "to": [6, 6, 0]}))["face"].clone();
-    let why = refused(&mut e, json!({"cmd": "make_component", "ids": [f2], "name": "Inner"}));
-    assert!(why.contains("close the component") || why.contains("edited"), "{why}");
+    let inner = ok(&mut e, json!({"cmd": "make_component", "ids": [f2], "name": "Inner"}))["component"].clone();
+    assert_ne!(inner, made["component"]);
+    let why = refused(&mut e, json!({"cmd": "place", "component": made["component"], "at": [0, 0, 0]}));
+    assert!(why.contains("inside itself"), "{why}");
     ok(&mut e, json!({"cmd": "close"}));
     ok(&mut e, json!({"cmd": "info"}));
+    assert_eq!(e.model.definitions.len(), 2);
     assert_eq!(e.model.world_faces().len(), 2);
 }
 

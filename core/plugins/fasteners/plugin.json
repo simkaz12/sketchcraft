@@ -1,0 +1,14 @@
+{
+  "name": "Bolts, nuts and washers",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "Metric (M3 to M24) and inch (UNC, 1/4 to 3/4) fasteners as solids. Hex, socket cap, countersunk and button head screws with a real helical thread, a light ring thread or a smooth shank. Hex and jam nuts, flat washers, and a whole bolt set put together round the thickness it clamps. A 3D-print clearance opens the thread so printed parts turn. Shows the clearance, tapped, counterbore and nut trap sizes for each size. Metric sizes follow the ISO standards; for parts that matter, check the maker's data.",
+  "commands": [
+    { "id": "bolt", "label": "Bolt or screw…", "hint": "Make a hex, socket cap, countersunk or button head screw with a thread" },
+    { "id": "nut", "label": "Nut…", "hint": "Make a hex or jam nut that turns on a bolt of the same size" },
+    { "id": "washer", "label": "Washer…", "hint": "Make a flat washer for a size" },
+    { "id": "bolt-set", "label": "Bolt, nut and washers…", "hint": "Make a bolt with its nut and washers, put together round a thickness" },
+    { "id": "hole-sizes", "label": "Hole sizes…", "hint": "Show the clearance, tapped, counterbore and nut trap sizes for a size" }
+  ]
+}

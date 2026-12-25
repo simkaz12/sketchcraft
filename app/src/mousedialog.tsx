@@ -2,7 +2,7 @@
 // preset (SketchUp, Blender, CreaBIM, SketchCraft) or one gesture at a time. Changes save and apply at once.
 
 import { useLocale } from "./locale";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { PRESET_IDS, presetOf, SPEED_RANGE, withPreset, type DragAction, type MousePrefs, type PresetId, type ScrollAction, type ScrollSet } from "./viewport/mouseprefs";
 import { WHEEL_MODES } from "./viewport/wheel";
 
@@ -116,14 +116,14 @@ export function MouseDialog({ prefs, onChange, onClose }: { prefs: MousePrefs; o
         <span>{t("mouse.cursor")}</span>
       </label>
       <p className="muted">{t("mouse.touch")}</p>
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" onClick={() => onChange(withPreset(prefs, "sketchcraft"))}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={() => onChange(withPreset(prefs, "sketchcraft"))}>
           {t("mouse.reset")}
         </button>
-        <button className="btn small ghost" onClick={onClose}>
-          {t("mouse.close")}
+        <button className="btn primary" onClick={onClose}>
+          {t("pos.done")}
         </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

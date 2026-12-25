@@ -52,6 +52,7 @@ function withoutNames(b) {
   for (let i = 8; i < b.length; ) {
     const [size, j] = leb(i + 1);
     const end = j + size;
+    if (!(end <= b.length)) throw new Error('the engine is cut short: a section runs past its end');
     let drop = false;
     if (b[i] === 0) {
       const [n, k] = leb(j);
@@ -61,6 +62,8 @@ function withoutNames(b) {
     if (!drop) keep.push(b.subarray(i, end));
     i = end;
   }
-  return Buffer.concat(keep);
+  const out = Buffer.concat(keep);
+  if (!WebAssembly.validate(out)) throw new Error('the engine is not valid wasm once its names are taken out');
+  return out;
 }
 console.log(`done: ${out} (engine ${mb(path.join(out, 'engine/sketchcraft_web.wasm'))} MB)`);

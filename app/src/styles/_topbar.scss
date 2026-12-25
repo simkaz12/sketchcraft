@@ -97,7 +97,7 @@
 .top-actions {
   @include row(6px);
 
-  /* a button's label stays on one line ("SketchCraft AI" wrapped at 1280 px); the file name gives way instead */
+  /* a button's label stays on one line; the file name gives way instead */
   > * {
     flex-shrink: 0;
     white-space: nowrap;

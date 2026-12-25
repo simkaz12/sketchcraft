@@ -192,8 +192,12 @@ const selectedTitle = (p) => p.locator('.section-title', { hasText: /selected|^F
   await wait(500);
   await p.locator('.tile-hit').first().click();
   await wait(500);
-  check((await p.locator('.mode-pill', { hasText: /Placing/ }).count()) === 0, 'no Place mode is entered while a component is open');
-  check(/Close the component you're editing first/.test(await p.locator('body').innerText()), 'and the message says to close the component first');
+  check((await p.locator('.mode-pill', { hasText: /Placing/ }).count()) === 1, 'Place mode is entered while a component is open');
+  const box = await p.locator('.viewport canvas').boundingBox();
+  await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await wait(800);
+  check((await p.locator('.mode-pill', { hasText: /Placing/ }).count()) === 0, 'a component placed into itself is refused and Place mode ends');
+  check(/placed inside itself/.test(await p.locator('body').innerText()), 'and the message says why');
   await ctx.close();
 }
 

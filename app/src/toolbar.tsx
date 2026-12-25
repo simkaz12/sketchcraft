@@ -39,6 +39,10 @@ const icon = (id: string, style: ToolIconStyle) => {
   return (style === "workshop" ? verticalToolIcon(id) : undefined) ?? Icons[id as keyof typeof Icons]?.();
 };
 
+/** a tool's name (or a plugin button's), for the phone's strip of tools (phoneui.tsx) */
+export const toolName = (id: string, language: Language): string => toolInfo(id, language).name;
+export const ToolIcon = ({ id }: { id: string }) => <>{icon(id, "default")}</>;
+
 /** The buttons of some tool sets, in a grid `cols` wide (0: one long row that wraps), for the sets that were moved off the bar (#627). */
 export function ToolButtons({ groups, tool, choose: chooseTool, iconStyle, cols, chip }: { groups: string[][]; tool: string; choose: (id: string) => void; iconStyle: ToolIconStyle; cols: number; chip?: ReactNode }) {
   const { language } = useLocale();

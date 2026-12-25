@@ -31,7 +31,7 @@ change. A maintainer merges it, and it is in the app after the next update of th
 }
 ```
 
-`tags` are up to four of: Architecture, Woodworking, Game dev, Concept art, Terrain, Drawings, Utilities.
+`tags` are up to four of: Architecture, Woodworking, Game dev, Concept art, Terrain, Drawings, Utilities, Mechanical.
 
 **A new version** is the same: edit your entry's `version`, `url`, `sha256` and `changes`.
 

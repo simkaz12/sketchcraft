@@ -6,10 +6,9 @@ import { selIds, type Sel } from "./selection";
 import { formatLength } from "./units";
 import { LineStyleControls } from "./linestyle";
 import { formatArea, formatVolume, type Run } from "./panelkit";
-import { aiName } from "./ai";
-import { labsAi } from "./labs";
 import { OpeningSettings, PartSettings } from "./partsettings";
 import { useLocale } from "./locale";
+import { changedAttrs, lengthAttr, lengthAttrs, refusedLength } from "./partsize";
 import { TagSelect } from "./tagselect";
 
 export function EntityInfo({ scene, sel, run, modeling = false }: { scene: Scene; sel: Sel; run: Run; /** the Model workspace: no building (IFC) class row */ modeling?: boolean }) {
@@ -124,11 +123,11 @@ export function ComponentSettings({ scene, sel, run, help = true }: { scene: Sce
         return (
           <>
           <label className="field check" title={t("entity.faceMeTip")}>
-            <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: comp.id, on: e.target.checked })} />
+            <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: insts[0].id, on: e.target.checked })} />
             <span>{t("entity.faceMe")}</span>
           </label>
           <label className="field check" title={t("entity.cutsTip")}>
-            <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: comp.id, cuts: e.target.checked })} />
+            <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: insts[0].id, cuts: e.target.checked })} />
             <span>{t("entity.cuts")}</span>
           </label>
           </>
@@ -161,7 +160,10 @@ function ComponentOptions({ id, run }: { id: number; run: Run }) {
   }, [id]);
   if (!opts.length) return null;
   const set = async (name: string, value: string) => {
-    const r = await run({ cmd: "set_attrs", id, attrs: { [name]: value } });
+    const refused = refusedLength({ [name]: value });
+    if (refused !== undefined) return setErr(t("model.cantRead").replace("{text}", () => refused));
+
+    const r = await run({ cmd: "set_attrs", id, attrs: { [name]: lengthAttr(name, value) } });
     setErr(r.ok ? null : (r.error ?? t("entity.didntWork")));
   };
   const shown = (o: Opt) => (o.number != null ? String(Math.round(o.number * 1000) / 1000) : o.value);
@@ -203,15 +205,22 @@ function AttrEditor({ id, attrs, run, help = true }: { id: number; attrs: Record
   const [rows, setRows] = useState<[string, string][]>(() => [...Object.entries(attrs), ["", ""]]);
   const [err, setErr] = useState<string | null>(null);
   const [vals, setVals] = useState<Record<string, number>>({});
+  const [shown, setShown] = useState(attrs);
   const apply = async () => {
     const next: Record<string, string> = {};
     for (const [k, v] of rows) if (k.trim()) next[k.trim()] = v;
     // names that were removed
     for (const k of Object.keys(attrs)) if (!(k in next)) next[k] = "";
-    const r = await run({ cmd: "set_attrs", id, attrs: next });
+
+    const changed = changedAttrs(next, shown);
+    const refused = refusedLength(changed);
+    if (refused !== undefined) return setErr(t("model.cantRead").replace("{text}", () => refused));
+
+    const r = await run({ cmd: "set_attrs", id, attrs: lengthAttrs(changed) });
     if (r.ok) {
       setErr(null);
       setVals((r.values as Record<string, number>) ?? {});
+      setShown(r.attrs as Record<string, string>);
       setRows([...Object.entries(r.attrs as Record<string, string>), ["", ""]]);
     } else setErr(r.error ?? t("entity.didntWork"));
   };
@@ -257,8 +266,7 @@ function guessIfc(name: string): string {
   return "IfcBuildingElementProxy";
 }
 
-/** Name: one group or component is renamed; loose faces are grouped under the name (so they can be named at all).
- *  Under it, the name SketchCraft AI knows it by. */
+/** Name: one group or component is renamed; loose faces are grouped under the name (so they can be named at all). */
 function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
   const { t } = useLocale();
   const groups = scene.groups.filter((g) => sel.groups.includes(g.id));
@@ -275,7 +283,6 @@ function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
     if (one) await run({ cmd: "rename", id: one.id, name: n });
     else await run({ cmd: "group", ids: sel.faces, name: n });
   };
-  const ai = aiName(name);
   return (
     <label className="field" data-testid="entity-name">
       <span>{t("entity.name")}</span>
@@ -290,7 +297,6 @@ function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
         }}
         data-testid="entity-name-input"
       />
-      {ai && labsAi() && <span className="muted small" data-testid="entity-ai-name">{t("entity.aiCalls").replace("{name}", () => String(ai))}</span>}
     </label>
   );
 }

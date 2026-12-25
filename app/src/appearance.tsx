@@ -12,7 +12,7 @@ import type { Tool } from "./Viewport";
 import { toolTitle } from "./keymapstore";
 import { TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
 import { useLocale } from "./locale";
-import { Sheet, SheetClose, useEscapeToClose } from "./sheet";
+import { Sheet, SheetClose, SheetFoot, useEscapeToClose } from "./sheet";
 
 /** the tools an icon set can cover (its files are named after these) */
 const TOOL_NAMES = Object.keys(TOOL_INFO);
@@ -318,14 +318,14 @@ export function AppearanceDialog({
               </button>
               {showNames && <p className="muted small skin-icon-names">{t("appearance.icons.namehint").replace("{names}", () => String(TOOL_NAMES.map((n) => `${n}.svg`).join(", ")))}</p>}
             </div>
-        <div className="row gap" style={{ marginTop: 14 }}>
+        <SheetFoot>
           {editing ? (
             <>
-              <button className="btn small" onClick={save}>
+              <button className="btn ghost" onClick={save}>
                 {t("appearance.save")}
               </button>
               <button
-                className="btn small ghost"
+                className="btn ghost"
                 onClick={() => {
                   if (before) onPick(before, false);
                   setEditing(null);
@@ -333,28 +333,28 @@ export function AppearanceDialog({
               >
                 {t("appearance.undo")}
               </button>
-              <span className="muted small">{t("appearance.kept")}</span>
+              <span className="muted small foot-note">{t("appearance.kept")}</span>
               <span style={{ flex: 1 }} />
-              <button className="btn small" onClick={onClose}>
+              <button className="btn primary" onClick={onClose}>
                 {t("pos.done")}
               </button>
             </>
           ) : (
             <>
-              <button className="btn small ghost" onClick={() => exec({ cmd: "reveal", path: dir })} disabled={!dir}>
+              <button className="btn ghost" onClick={() => exec({ cmd: "reveal", path: dir })} disabled={!dir}>
                 {t("appearance.openfolder")}
               </button>
-              <button className="btn small ghost" onClick={load}>
+              <button className="btn ghost" onClick={load}>
                 {t("appearance.reload")}
               </button>
-              <span className="muted small">{t("appearance.drop")}</span>
+              <span className="muted small foot-note">{t("appearance.drop")}</span>
               <span style={{ flex: 1 }} />
-              <button className="btn small" onClick={onClose}>
+              <button className="btn primary" onClick={onClose}>
                 {t("pos.done")}
               </button>
             </>
           )}
-        </div>
+        </SheetFoot>
       </div>
     </div>
   );
@@ -411,15 +411,15 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
           <option value="off">{tr("appearance.ws.hidden")}</option>
         </select>
       </div>
-      <div className="row gap" style={{ marginTop: 16 }}>
-        <button className="btn small ghost" onClick={onReset} disabled={JSON.stringify(ws) === JSON.stringify(base)}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onReset} disabled={JSON.stringify(ws) === JSON.stringify(base)}>
           {tr("appearance.ws.reset").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))}
         </button>
         <span style={{ flex: 1 }} />
-        <button className="btn small" onClick={onClose}>
+        <button className="btn primary" onClick={onClose}>
           {tr("pos.done")}
         </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

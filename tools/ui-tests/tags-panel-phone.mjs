@@ -11,7 +11,8 @@ const { p, X, story, check, fresh, wait, done } = await feel({ viewport: { width
 
 await story('a tag row is finger sized on a phone', async () => {
   await fresh(() => buildTags(X));
-  await p.getByRole('tab', { name: 'Outliner' }).click().catch(() => p.getByText('Outliner', { exact: true }).first().click());
+  await p.getByTestId('ph-panels').tap();
+  await p.getByRole('tab', { name: 'Outliner' }).tap();
   const list = p.locator('.otree.tags:visible').first();
   await list.waitFor();
   await list.scrollIntoViewIfNeeded();

@@ -135,13 +135,6 @@
   }
 }
 
-/* "SketchCraft AI" says just "AI" (its tooltip has the rest), leaving the menus room beside the workspace switch */
-@media (max-width: 1500px) {
-  .topbar .ai-btn .ai-long {
-    display: none;
-  }
-}
-
 /* the workspaces are also in View > Workspaces, so the switch goes first when the window is narrow */
 @media (max-width: 1200px) {
   .topbar .ws-switch {

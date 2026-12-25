@@ -30,10 +30,13 @@ Code: `core/src/curveedit.rs`, `app/src/curveedit.ts` (the dots, dragging), `app
 - **What is stored.** `Edge::knots`: the curve was drawn through this edge's `a` end (1), its `b` end (2). Nothing else, so
   the points follow the curve through move, scale, copies, groups and components with no code of their own. Older versions
   ignore the field and the curve still looks the same.
-- `curve_points {edge}` reads `{curve, points, closed, segments, drawn}`. A curve with no marks (an arc, a circle, welded
+- **Sharp corners (#939).** Bits 4 and 8 of `Edge::knots`: the curve has a corner at that end. It stops at a corner and
+  starts afresh, so a side between two corners is one straight edge. `weld` marks a corner where a loose line or another
+  curve meets a curve, and where two loose lines turn by more than 30°, so a welded outline is edited without changing shape.
+- `curve_points {edge}` reads `{curve, points, closed, corners, segments, drawn}`. A curve with no marks (an arc, a circle, welded
   lines, an older file) gets worked-out points (`drawn: false`): evenly spaced if a few of those are within 1% of its
   size, else the ends and then the corner furthest off, at most 60.
-- `curve_edit {edge, points, segments?}` draws the curve through all of `points`. **As many edges as before:** its corners
+- `curve_edit {edge, points, corners?, segments?}` draws the curve through all of `points`. **As many edges as before:** its corners
   move and what is joined follows (faces that bend are folded, as Move does). **More or fewer:** the corners between the
   ends are made again and put into each face that has the whole curve on its outline; if anything else is joined to the
   middle (the walls of a pushed-up shape) it is refused and nothing changes. A curve that would cross its face's outline

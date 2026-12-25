@@ -103,8 +103,8 @@ sample file of its own (Trace a GIF has a dancing bird).
   over the picture, before anything is built. **Build** makes the rooms, walls, doors and windows (set the wall height and
   thickness first; stairs are optional) and runs the model check, which tells you if a room isn't closed in or has no
   door to it. One Undo takes the build back. It is plain image analysis, not a person's eye: one floor, straight walls,
-  and it reads walls best. Doors and windows are right most of the time on clean plans, less so on blurry scans, and
-  stairs are the weakest: look at the preview, then at the result.
+  and it reads walls best. Doors, windows and stairs are right nearly every time on clean plans; on a blurry scan one can
+  be missed or misread, so look at the preview, then at the result.
 
 - **Map region:** a real place from OpenStreetMap. Drag the map so the square
   sits over the place you want (or paste a latitude and longitude from any map
@@ -236,7 +236,7 @@ plugins there are, and that they are all free, run offline and need no account.
 
 - **Browse** shows every plugin as a card with a picture, a one-line description, who made it, a badge (**Official**, for
   example) and its topics. Narrow it with **Search plugins**, the **All / Official / Reviewed / Community**
-  buttons, or a topic: **Architecture**, **Concept art**, **Game dev**, **Utilities**, **Woodworking**, **Terrain**. **Install**
+  buttons, or a topic: **Architecture**, **Concept art**, **Game dev**, **Utilities**, **Woodworking**, **Terrain**, **Drawings**, **Mechanical**. **Install**
   adds the plugin.
 - **Installed** lists what you have. Turn each plugin on or off with its tick box, run its commands from here, and
   remove ones you added (they're moved aside, not deleted). **Check for updates** looks now; **Check for plugin updates once a

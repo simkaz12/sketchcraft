@@ -5,3 +5,6 @@ export function isModelPath(p: string | null | undefined): p is string {
 
 /** Both containers use the same engine command, for picked files and drops. */
 export const isGltf = (name: string) => /\.(gltf|glb)$/i.test(name);
+
+/** What a drop on the window brings into the open model; anything else is pointed to File > Import. */
+export const isDroppable = (name: string) => isGltf(name) || /\.(sketchcraft|skp|layout)$/i.test(name);

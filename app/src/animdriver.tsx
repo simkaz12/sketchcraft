@@ -85,9 +85,10 @@ export function AnimDriver({ view, scene, run, refresh, sel, onToast, keys }: { 
     () => () => {
       cancelAnimationFrame(raf.current);
       setAnim({ playing: false });
-      void exec({ cmd: "anim_show", time: null }).then(() => refreshRef.current());
+      // through the same queue as the poses: one still on its way must not land after this
+      showAt(null);
     },
-    [],
+    [showAt],
   );
 
   // play: ticks from the clock; loops or stops at the end of the range (the other end, backwards)

@@ -1,6 +1,5 @@
 // Hardening for 0.3.15: the page does not trust the counts and offsets in the scene the engine sends.
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { commandMissing } from "../src/ai";
 import { spliceList, MAX_OPS, type Ops } from "../src/scenedelta";
 import { attachInstanced } from "../src/instanced";
 
@@ -130,14 +129,6 @@ describe("attachInstanced checks what the placements multiply into", () => {
   });
   it("refuses placements that multiply into more than can be drawn", () => {
     expect(() => attachInstanced(scene(20_000, 16 * 20_000))).toThrow(/more copies/);
-  });
-});
-
-describe("the AI box when the build does not have it", () => {
-  it("knows the window's answer for a command that is not there", () => {
-    expect(commandMissing("Command ai_state not found")).toBe(true);
-    expect(commandMissing(new Error("command ai_chat not found"))).toBe(true);
-    expect(commandMissing("the model took too long to answer")).toBe(false);
   });
 });
 

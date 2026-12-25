@@ -210,3 +210,70 @@ fn it_changes_nothing_and_agents_may_run_it() {
     let r = e.exec_json(&json!({"cmd": "check", "group": 99999}).to_string());
     assert_ne!(r["ok"], true);
 }
+
+fn box_id(e: &mut Engine, name: &str, at: [f64; 3], size: [f64; 3]) -> Value {
+    boxed(e, name, at, size);
+    let r = run(e, json!({"cmd": "entities", "kinds": ["groups"]}));
+    r["groups"].as_array().unwrap().iter().find(|g| g["name"] == name).unwrap_or_else(|| panic!("no group {name} in {r}"))["id"].clone()
+}
+
+fn wrapped(e: &mut Engine, inner: Value, name: &str) -> Value {
+    run(e, json!({"cmd": "rect", "from": [0, 0, 0.7], "to": [0.2, 0.2, 0.7], "as": "plate"}));
+    let group = run(e, json!({"cmd": "group", "ids": ["@plate", inner], "name": "wrapper"}))["group"].clone();
+    run(e, json!({"cmd": "make_component", "ids": [group], "name": name}))["instance"].clone()
+}
+
+fn desk(e: &mut Engine, levels: usize) {
+    let leg = box_id(e, "leg", [0.0, 0.0, 0.0], [0.05, 0.05, 0.7]);
+    let mut inner = run(e, json!({"cmd": "make_component", "ids": [leg], "name": "Leg"}))["instance"].clone();
+    for n in 1..levels {
+        inner = wrapped(e, inner, &format!("Legs {n}"));
+    }
+    let top = box_id(e, "top", [0.0, 0.0, 0.7], [1.0, 0.6, 0.05]);
+    let group = run(e, json!({"cmd": "group", "ids": [top, inner], "name": "desk"}))["group"].clone();
+    run(e, json!({"cmd": "make_component", "ids": [group], "name": "Desk"}));
+}
+
+fn assert_stands(c: &Value, height: f64) {
+    assert!(near(&c["bounds"]["min"][2], 0.0), "{c}");
+    assert!(near(&c["bounds"]["max"][2], height), "{c}");
+    assert_eq!(c["floating"]["count"], 0, "{c}");
+}
+
+#[test]
+fn check_counts_the_geometry_of_nested_components() {
+    for levels in [1, 3] {
+        let mut e = Engine::new();
+        desk(&mut e, levels);
+        let c = check(&mut e);
+        assert_stands(&c, 0.75);
+        assert!(near(&c["parts"]["list"][0]["min"][2], 0.0), "{c}");
+    }
+}
+
+#[test]
+fn check_composes_the_transforms_of_nested_placements() {
+    let mut e = Engine::new();
+    desk(&mut e, 2);
+    let id = check(&mut e)["parts"]["list"][0]["id"].clone();
+    run(&mut e, json!({"cmd": "rotate", "ids": [id], "center": [0, 0, 0], "angle": 90}));
+    run(&mut e, json!({"cmd": "move", "ids": [id], "by": [5, 0, 0]}));
+    let c = check(&mut e);
+    assert_stands(&c, 0.75);
+    assert!(near(&c["bounds"]["min"][0], 4.4), "{c}");
+    assert!(near(&c["bounds"]["max"][0], 5.0), "{c}");
+    assert!(near(&c["bounds"]["max"][1], 1.0), "{c}");
+}
+
+#[test]
+fn check_inside_an_open_component_sees_the_components_placed_in_it() {
+    let mut e = Engine::new();
+    desk(&mut e, 2);
+    let id = check(&mut e)["parts"]["list"][0]["id"].clone();
+    run(&mut e, json!({"cmd": "edit", "id": id}));
+    let c = check(&mut e);
+    assert!(near(&c["bounds"]["min"][2], 0.0), "{c}");
+    assert!(near(&c["bounds"]["max"][2], 0.75), "{c}");
+    assert_eq!(c["parts"]["count"], 2, "{c}");
+    assert_eq!(c["counts"]["components"], 1, "{c}");
+}

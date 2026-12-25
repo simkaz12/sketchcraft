@@ -4,7 +4,7 @@ import english from "../src/locale-en";
 import italian from "../src/locale-it";
 
 describe("the Vertical layout's tabs", () => {
-  it("adds Properties in Vertical only, and SketchCraft AI last everywhere", () => {
+  it("adds Properties in Vertical only, and the AI panel last everywhere", () => {
     expect(panelTabs("model", "side", true)).toEqual(["outliner", "library", "views", "properties", "ai"]);
     expect(panelTabs("layout", "side", true)).toEqual(["pages", "outliner", "views", "properties", "ai"]);
     expect(panelTabs("model", "classic", true)).toEqual(["outliner", "library", "views", "ai"]);
@@ -41,7 +41,7 @@ describe("the Vertical layout's tabs", () => {
   });
 });
 
-it("leaves SketchCraft AI out unless the labs switch is on", () => {
+it("leaves the AI panel out where it can't run (a browser, a phone)", () => {
   expect(panelTabs("model", "side")).toEqual(["outliner", "library", "views", "properties"]);
   expect(panelTabs("model", "classic")).toEqual(["outliner", "library", "views"]);
   expect(panelTabs("model", "classic", true).at(-1)).toBe("ai");

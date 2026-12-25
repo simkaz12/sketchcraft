@@ -2,7 +2,7 @@
 // Close); a checkbox keeps it from opening again when everything came across. The words are importreport.ts.
 import { useState } from "react";
 import { importedLines, isComplete, readReportWhen, saveReportWhen, skippedLines, type NamedReport } from "./importreport";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
 
 export function ImportReportDialog({ report, onClose }: { report: NamedReport; onClose: () => void }) {
@@ -48,8 +48,8 @@ export function ImportReportDialog({ report, onClose }: { report: NamedReport; o
           </ul>
         </>
       )}
-      <div className="row gap" style={{ alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+      <SheetFoot>
+        <label className="foot-note" style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <input
             type="checkbox"
             checked={onlyIssues}
@@ -60,8 +60,8 @@ export function ImportReportDialog({ report, onClose }: { report: NamedReport; o
           />
           <span>{t("importrep.onlyIssues")}</span>
         </label>
-        <button className="btn small primary" style={{ marginLeft: "auto" }} autoFocus onClick={onClose}>{t("cut.close")}</button>
-      </div>
+        <button className="btn primary" autoFocus onClick={onClose}>{t("pos.done")}</button>
+      </SheetFoot>
     </Sheet>
   );
 }

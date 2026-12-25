@@ -65,6 +65,15 @@ fn scene(name: &str, eye: [f64; 3], fov: f64, hidden_tags: &[u16], hidden_placem
     rec(0x7148, &cat(&[rec(0x7149, &[0xff, 1, 0, 0]), rec(0x714a, &camera(&eye, &[0.0, 0.0, 0.0], fov)), rec(0x714b, &id_list(hidden_placements)), rec(0x7150, &id_list(hidden_tags)), rec(0x7153, name.as_bytes())]))
 }
 
+/// A section plane (a, b, c, d in inches) with its id and name.
+fn section(id: u16, plane: [f64; 4], name: &str) -> Vec<u8> {
+    rec(0x445c, &cat(&[rec(0x7d0, &rec(0x5dc, &rec(0x5de, &id.to_le_bytes()))), rec(0x445d, &f64s(&plane)), rec(0x445e, name.as_bytes())]))
+}
+/// A scene that cuts with these planes; `flags`: what it remembers (64: its section planes).
+fn cut_scene(name: &str, flags: u16, cuts: &[u16]) -> Vec<u8> {
+    rec(0x7148, &cat(&[rec(0x7149, &[flags.to_le_bytes()[0], flags.to_le_bytes()[1], 0, 0]), rec(0x714a, &camera(&[9.0, 9.0, 9.0], &[0.0, 0.0, 0.0], 35.0)), rec(0x7151, &id_list(cuts)), rec(0x7153, name.as_bytes())]))
+}
+
 fn png() -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     image::RgbImage::from_pixel(4, 4, image::Rgb([200, 30, 30])).write_to(&mut out, image::ImageFormat::Png).unwrap();
@@ -194,4 +203,46 @@ fn scenes_come_in_with_the_placements_they_hide() {
     let second = m.views[1].clone();
     m.apply_view(&second);
     assert!(!m.instances[&p51].hidden && m.instances[&p52].hidden && m.instances[&p53].hidden);
+}
+
+/// A scene turns on the section plane it was saved with, and one saved uncut turns the cut off (#830).
+#[test]
+fn scenes_cut_with_the_section_plane_they_were_saved_with() {
+    let real = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/skp_corpus/v21-components.skp")).unwrap();
+    let mut data = real[..sketchcraft::skp_vff::zip_start(&real).unwrap()].to_vec();
+    let scenes = cat(&[cut_scene("Plan", 0x3ff, &[701]), cut_scene("Garage", 0x3ff, &[702]), cut_scene("Uncut", 0x3ff, &[]), cut_scene("Part", 0x3ff, &[999]), cut_scene("Both", 0x3ff, &[999, 701]), cut_scene("Not remembered", 0x3bf, &[701])]);
+    let top = rec(
+        0x1f4,
+        &cat(&[
+            rec(0x207, &rec(0x6d60, &rec(0x6d61, &scenes))),
+            rec(0x1f9, &rec(0x1770, &rec(0x1771, &square_def("{A}", 100)))),
+            rec(0x1f6, &rec(0x1388, &cat(&[rec(0x138d, &placement(50, "{A}", 0.0, 0, 0, 6)), rec(0x1393, &cat(&[section(701, [0.0, 0.0, -1.0, 48.0], "Main floor"), section(702, [2.0, 0.0, 0.0, -20.0], "")]))]))),
+        ]),
+    );
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("model.dat", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(&top).unwrap();
+    data.extend(zip.finish().unwrap().into_inner());
+
+    let mut m = Model::default();
+    let s = sketchcraft::skp::import(&mut m, &data, DVec3::new(1.0, 2.0, 3.0), "t").unwrap();
+    // the planes keep their names; one without gets a number
+    assert_eq!(m.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Main floor", "Section 2"]);
+    assert!((m.sections[0].origin[2] - (3.0 + 48.0 * 0.0254)).abs() < 1e-9);
+    assert_eq!(s.scenes, 6);
+    let mut on = |name: &str| -> Vec<String> {
+        let v = m.views.iter().find(|v| v.name == name).unwrap().clone();
+        m.apply_view(&v);
+        assert_eq!(m.sections.len(), 2, "{name}: showing a scene adds no plane");
+        m.sections.iter().filter(|s| m.active_sections.contains(&s.id)).map(|s| s.name.clone()).collect()
+    };
+    assert_eq!(on("Plan"), ["Main floor"]);
+    assert_eq!(on("Garage"), ["Section 2"]);
+    assert!(on("Uncut").is_empty());
+    // a plane that isn't the model's own (it is inside a component) must not cut the whole model, and the report says so
+    on("Plan");
+    assert!(on("Part").is_empty());
+    assert_eq!(on("Both"), ["Main floor"]);
+    assert!(on("Not remembered").is_empty());
+    assert!(s.report.skipped.iter().any(|k| k.what == "scene section cuts" && k.count == Some(2)), "{:?}", s.report.skipped);
 }

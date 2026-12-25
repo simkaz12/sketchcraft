@@ -29,6 +29,17 @@ describe("viewport fit", () => {
     expect(Number.isFinite(fitDistance(radius, FOV))).toBe(true);
   });
 
+  it("stands farther back in a view taller than wide, and the same in any other", () => {
+    const wide = fitDistance(5, FOV);
+    expect(fitDistance(5, FOV, 1)).toBe(wide);
+    expect(fitDistance(5, FOV, 1.8)).toBe(wide);
+    // half as wide as tall: the ball of radius 5 just fits across
+    const tall = fitDistance(5, FOV, 0.5) / 1.05;
+    const across = Math.atan(Math.tan((FOV / 2) * (Math.PI / 180)) * 0.5);
+    expect(tall * Math.sin(across)).toBeCloseTo(5, 9);
+    expect(tall).toBeGreaterThan(wide);
+  });
+
   it("moves the near plane in for close views without changing normal views", () => {
     expect(perspectiveNear(0.06)).toBeCloseTo(0.006);
     expect(perspectiveNear(10)).toBe(0.05);

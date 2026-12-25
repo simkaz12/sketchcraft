@@ -23,6 +23,8 @@ const SUITES = [
   ['read-only', 'tools/ui-tests/read-only.mjs', 240],
   ['gestures-and-escape', 'tools/ui-tests/gestures-and-escape.mjs', 240],
   ['right-click', 'tools/ui-tests/right-click.mjs', 240],
+  ['replace-selected', 'tools/ui-tests/replace-selected.mjs', 240],
+  ['edit-inside-components', 'tools/ui-tests/edit-inside-components.mjs', 240],
   ['overlay-layout', 'tools/ui-tests/overlay-layout.mjs', 300],
   ['editing-button', 'tools/ui-tests/editing-button.mjs', 420],
   ['side-tabs', 'tools/ui-tests/side-tabs.mjs', 300],
@@ -50,6 +52,8 @@ const SUITES = [
   ['view-jump', 'tools/ui-tests/view-jump.mjs', 180],
   ['instancing', 'tools/ui-tests/instancing.mjs', 300],
   ['simplify', 'tools/ui-tests/simplify.mjs', 300],
+  ['phone-push', 'tools/ui-tests/phone-push.mjs', 180],
+  ['preview-windows', 'tools/ui-tests/preview-windows.mjs', 300],
   ['builtin-materials', 'tools/ui-tests/builtin-materials.mjs', 120],
   ['pbr-hdri', 'tools/ui-tests/pbr-hdri.mjs', 180],
   ['texturing-set', 'tools/ui-tests/texturing-set.mjs', 300],
@@ -117,6 +121,8 @@ const SUITES = [
   ['feel-sheeter', 'tools/ui-tests/feel-sheeter.mjs', 300],
   ['feel-small-lengths', 'tools/ui-tests/feel-small-lengths.mjs', 300],
   ['select-scale-move', 'tools/ui-tests/select-scale-move.mjs', 240],
+  ['render-night', 'tools/ui-tests/render-night.mjs', 240],
+  ['render-section', 'tools/ui-tests/render-section.mjs', 240],
   ['render-clean', 'tools/ui-tests/render-clean.mjs', 240],
   ['guide-snap-delete', 'tools/ui-tests/guide-snap-delete.mjs', 240],
   ['move-corner-hover', 'tools/ui-tests/move-corner-hover.mjs', 240],
@@ -253,9 +259,11 @@ const dog = setInterval(() => {
     process.exit(3);
   }
 }, 2000);
-const done = (code) => {
+const exited = (k) => (k.exitCode != null || k.signalCode != null ? Promise.resolve() : new Promise((resolve) => k.once('exit', resolve)));
+const done = async (code) => {
   clearInterval(dog);
   stop();
+  await Promise.race([Promise.all(kids.map(exited)), wait(10000)]);
   if (ownScratch && !process.env.SKETCHCRAFT_KEEP) fs.rmSync(scratch, { recursive: true, force: true });
   process.exit(code);
 };
@@ -270,7 +278,7 @@ const PG = `http://127.0.0.1:${devPort}/`;
 for (let i = 0; i < 120 && !((await up(BR)) && (await up(PG))); i++) await wait(500);
 if (!((await up(BR)) && (await up(PG)))) {
   console.error('the bridge and dev page did not start');
-  done(2);
+  await done(2);
 }
 
 const results = [];
@@ -296,4 +304,4 @@ for (const [name, file, secs] of chosen) {
 }
 showPeaks();
 console.log('\n' + results.map(([n, c, s]) => `${c === 0 ? 'ok  ' : 'FAIL'} ${n} (${s}s)`).join('\n'));
-done(tripped || results.some(([, c]) => c !== 0) ? 1 : 0);
+await done(tripped || results.some(([, c]) => c !== 0) ? 1 : 0);

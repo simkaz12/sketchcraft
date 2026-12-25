@@ -107,13 +107,14 @@ export const Outliner = memo(function Outliner({ scene, sel, setSel, run, byTag,
   };
 
   // where you are: House › Room when you've opened groups
-  const crumbs: string[] = [];
+  const groupCrumbs: string[] = [];
   for (let g = scene.activeGroup, n = 0; g != null && n < 64; n++) {
     const x = scene.groups.find((y) => y.id === g);
     if (!x) break;
-    crumbs.unshift(x.name);
+    groupCrumbs.unshift(x.name);
     g = x.parent;
   }
+  const crumbs = [...(scene.editPath ?? []).map((step) => cleanLabel(step.name, 40)), ...groupCrumbs];
 
   const row = ({ node: n, depth, parentHidden, hasKids }: Row): ReactElement => {
     // hidden itself, or inside something hidden: the whole chain is off
@@ -192,7 +193,7 @@ export const Outliner = memo(function Outliner({ scene, sel, setSel, run, byTag,
     <>
       {(scene.editing != null || scene.activeGroup != null) && (
         <div className="editing-banner">
-          <span className="crumbs">{scene.editing != null ? t("outliner.editingComponent") : crumbs.join(" › ")}</span>
+          <span className="crumbs">{scene.editing != null ? `${t("outliner.editingComponent")}: ${crumbs.join(" › ")}` : crumbs.join(" › ")}</span>
           <button onClick={() => run({ cmd: "close" })} title={t("outliner.backTip")}>
             {crumbs.length > 1 ? t("menu.view.back") : t("pos.done")}
           </button>
@@ -226,7 +227,7 @@ export const Outliner = memo(function Outliner({ scene, sel, setSel, run, byTag,
         {rowEls}
         {cut > 0 && <li className="muted-row">{t(cut === 1 ? "outliner.deep.one" : "outliner.deep.many").replace("{n}", () => String(String(cut))).replace("{max}", () => String(String(MAX_OUTLINE_DEPTH)))}</li>}
         {more > 0 && <li className="muted-row" data-more-rows>{t(more === 1 ? "outliner.more.one" : "outliner.more.many").replace("{n}", () => String(String(more)))}</li>}
-        {scene.loose > 0 && (
+        {scene.editing == null && scene.loose > 0 && (
           <li className="muted-row">
             <div className="orow" style={{ paddingLeft: 6 }}>
               <span className="caret none" />

@@ -278,7 +278,7 @@ fn read_capped(p: &Path) -> Result<Vec<u8>, String> {
         return Err(format!("{} is {} MB; SketchCraft takes pictures up to {} MB", p.display(), meta.len() >> 20, MAX_FILE >> 20));
     }
     let mut buf = Vec::new();
-    std::fs::File::open(p).and_then(|f| f.take(MAX_FILE + 1).read_to_end(&mut buf)).map_err(|e| format!("can't read {}: {e}", p.display()))?;
+    sketchcraft::safety::open_regular(p).and_then(|f| f.take(MAX_FILE + 1).read_to_end(&mut buf)).map_err(|e| format!("can't read {}: {e}", p.display()))?;
     if buf.len() as u64 > MAX_FILE {
         return Err(format!("{} grew past {} MB while it was read", p.display(), MAX_FILE >> 20));
     }

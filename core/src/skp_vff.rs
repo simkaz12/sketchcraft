@@ -34,8 +34,11 @@
 //!                          and 0x1397 hold guide points and curves, not drawn)
 //! ```
 //!
-//! Face records of textured faces carry 0x5dd/../0x2715 texture matrices;
-//! their scale gives the tile size. Edge flag bit 0x10 marks soft edges.
+//! Face records of textured faces carry 0x5dd/../0x2710 with the front's
+//! mapping in 0x2711 and the back's in 0x2712, each a 0x2715 3x3 matrix: where
+//! the picture sits on the face, in inches (`skp::TexRec`). The tile's size is
+//! the material's own, `xScale` and `yScale` in its material.xml (inches).
+//! Edge flag bit 0x10 marks soft edges.
 
 use crate::geom;
 use crate::skp::{Entities, SkpFace, SkpFile, SkpLine, HIDDEN_FLAG};
@@ -193,7 +196,7 @@ pub struct Texture {
     pub data: String,
     /// tile width in meters
     pub tile: f64,
-    /// image height / width
+    /// tile height / width
     pub aspect: f64,
 }
 
@@ -291,7 +294,10 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
             // the tags it hides (0x7150) and the placements it hides (0x714b), each a list of (length byte, id) pairs
             let hidden_tags = p.get(0x7150).map(|l| id_list(&l));
             let hidden_placements = p.get(0x714b).map(|l| id_list(&l));
-            file.scenes.push(crate::skp::SkpScene { name, camera, hidden_tags, hidden_placements });
+            // the section planes it cuts with (0x7151), another such list: at most one from the model's own list and one from
+            // each component's; empty when it cuts with none. Bit 64 of its flags (0x7149) says it remembers them (#830)
+            let cuts = p.get(0x7151).filter(|_| p.get(0x7149).is_none_or(|f| f.num() & 64 != 0)).map(|l| id_list(&l));
+            file.scenes.push(crate::skp::SkpScene { name, camera, hidden_tags, hidden_placements, cuts });
         }
     }
 
@@ -309,13 +315,12 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
             keys.id.insert(id, i as u32 + 1);
         }
     }
-    let mut tiles: HashMap<u64, Vec<f64>> = HashMap::new();
     for (i, def) in defs.iter().enumerate() {
-        let ents = def.get(0x1388).map(|e| entities(&e, &keys, &mut tiles)).unwrap_or_default();
+        let ents = def.get(0x1388).map(|e| entities(&e, &keys)).unwrap_or_default();
         file.definitions.insert(i as u32 + 1, (String::new(), ents));
     }
     if let Some(e) = top.at(&[0x1f6, 0x1388]) {
-        file.roots.push(entities(&e, &keys, &mut tiles));
+        file.roots.push(entities(&e, &keys));
     }
 
     let (mut pictures, mut pixels) = (0usize, 0u64);
@@ -358,10 +363,19 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
             let bytes = bytes.ok();
             let decoded = bytes.and_then(|b| decode_picture(&b, shown, &mut pictures, &mut pixels));
             if let Some((data, aspect)) = decoded {
-                let mut t = tiles.remove(&id).unwrap_or_default();
-                t.sort_by(|a, b| a.total_cmp(b));
-                let inches = t.get(t.len() / 2).copied().filter(|v| *v > 0.5 && *v < 2000.0).unwrap_or(39.37);
-                textures.insert(id as u32, Texture { data, tile: inches * 0.0254, aspect });
+                // the tile's size is saved with the material; without a usable one, a metre wide at the picture's shape
+                let of_texture = xml.find("<mat:texture ").map_or("", |i| &xml[i..i + xml[i..].find('>').unwrap_or(0)]);
+                let size = |k: &str| {
+                    let i = of_texture.find(&format!(" {k}=\""))? + k.len() + 3;
+                    let v: f64 = of_texture[i..i + of_texture[i..].find('"')?].trim().parse().ok()?;
+                    (v > 1e-4 && v < 1e6).then_some(v)
+                };
+                let (tile, aspect) = match (size("xScale"), size("yScale")) {
+                    (Some(w), Some(h)) => (w * 0.0254, h / w),
+                    (Some(w), None) => (w * 0.0254, aspect),
+                    _ => (1.0, aspect),
+                };
+                textures.insert(id as u32, Texture { data, tile, aspect });
             }
         }
     }
@@ -372,8 +386,8 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
     Ok(file)
 }
 
-/// A camera record (0x34bc): the eye, the target and the up direction (inches), a perspective flag (0x34c2) and the
-/// field of view in degrees (0x34c4).
+/// A camera record (0x34bc): the eye, the target and the up direction (inches), a perspective flag (0x34c2), how
+/// tall a parallel view is (0x34c3, inches) and the field of view in degrees (0x34c4).
 fn camera_of(c: &Node) -> Option<crate::skp::SkpCamera> {
     let v = |t: u16| -> Option<DVec3> {
         let f = c.get(t)?.f64s();
@@ -382,6 +396,10 @@ fn camera_of(c: &Node) -> Option<crate::skp::SkpCamera> {
     let (eye, target, up) = (v(0x34bd)?, v(0x34be)?, v(0x34bf)?);
     let fov = c.get(0x34c4)?.f64s().first().copied()?;
     let perspective = c.get(0x34c2).is_none_or(|p| p.num() != 0);
+    // a parallel view has a height, not a field of view: the one that shows as much at the target (views keep a parallel
+    // camera that way)
+    let tall = c.get(0x34c3).and_then(|h| h.f64s().first().copied()).filter(|h| !perspective && h.is_finite() && *h > 0.0);
+    let fov = tall.map(|h| 2.0 * (0.5 * h / eye.distance(target)).atan().to_degrees()).filter(|f| f.is_finite()).map_or(fov, |f| f.clamp(1.0, 170.0));
     let sane = |p: DVec3| p.is_finite() && p.abs().max_element() < 1e7;
     let ok = sane(eye) && sane(target) && eye.distance(target) > 1e-6 && up.is_finite() && (up.length() - 1.0).abs() < 1e-3 && (1.0..=170.0).contains(&fov);
     ok.then_some(crate::skp::SkpCamera { eye, target, up, fov, perspective })
@@ -449,7 +467,7 @@ impl Keys {
     }
 }
 
-fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entities {
+fn entities(e: &Node, keys: &Keys) -> Entities {
     let mut out = Entities::default();
     let mut verts: HashMap<u64, DVec3> = HashMap::new();
     for list in e.all(0x1389) {
@@ -496,17 +514,15 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
             if rings.is_empty() {
                 continue;
             }
-            // texture matrix scale -> tile size in inches
-            let mut ms = Vec::new();
-            f.find_all(0x2715, &mut ms);
-            if let Some(m) = ms.first().map(|m| m.f64s()) {
-                if m.len() >= 6 {
-                    let s = DVec3::new(m[0], m[1], m[2]).length().max(DVec3::new(m[3], m[4], m[5]).length());
-                    tiles.entry(material).or_default().push(s);
-                }
+            // where the picture sits on the front
+            let mut placed = Vec::new();
+            if let Some(h) = h {
+                h.find_all(0x2711, &mut placed);
             }
+            let map = placed.first().and_then(|front| front.at(&[0x2713, 0x2715])).and_then(|m| <[f64; 9]>::try_from(m.f64s()).ok());
+            let map = map.filter(|m| m.iter().all(|v| v.is_finite() && v.abs() < 1e9));
             let outer = rings.remove(0);
-            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, back: 0, map: None, tex: None, layer, hidden });
+            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, back: 0, map, tex: None, layer, hidden });
         }
     }
     // soft and hidden flags for the faces' edges, and loose lines
@@ -560,12 +576,15 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
             }
         }
     }
-    // section planes: 0x1393 holds one 0x445c each, with the cutting plane (a, b, c, d in inches) at 0x445d
+    // section planes: 0x1393 holds one 0x445c each, with the cutting plane (a, b, c, d in inches) at 0x445d,
+    // its id in the header and its name at 0x445e
     for list in e.all(0x1393) {
         for sec in list.all(0x445c) {
             if let Some(p) = sec.get(0x445d).map(|p| p.f64s()) {
                 if p.len() >= 4 {
                     out.sections.push([p[0], p[1], p[2], p[3]]);
+                    out.section_ids.push(sec.get(0x7d0).and_then(|h| id_of(&h)).unwrap_or(0) as u32);
+                    out.section_names.push(sec.get(0x445e).map(|n| n.text()).unwrap_or_default());
                 }
             }
         }

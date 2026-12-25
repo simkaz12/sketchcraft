@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "./locale";
 import { CHANGED, previewShare, reasonOf, shareCall, SIGNED_OUT, signIn, type Preview } from "./sharemodel";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { sizeText } from "./warehouse";
 
 // as many letters as the engine takes (core/src/community.rs)
@@ -177,9 +177,9 @@ export function ShareModelDialog({ units, picked, onClose, onToast }: { units: s
             </label>
           )}
           <p className="muted small">{t("cm.github")}</p>
-          <div className="share-foot">
+          <SheetFoot>
             {login && (
-              <span className="muted small" data-testid="share-login">
+              <span className="muted small foot-note" data-testid="share-login">
                 {t("cm.as").replace("{name}", () => login)}{" "}
                 <button className="btn small ghost" onClick={signOut}>
                   {t("cm.signOut")}
@@ -189,7 +189,7 @@ export function ShareModelDialog({ units, picked, onClose, onToast }: { units: s
             <button className="btn primary" disabled={!ready} data-testid="share-go" onClick={() => void (login ? send() : start())}>
               {t(login ? "cm.submit" : "cm.signIn")}
             </button>
-          </div>
+          </SheetFoot>
         </>
       )}
       {step === "code" && (
@@ -230,9 +230,6 @@ export function ShareModelDialog({ units, picked, onClose, onToast }: { units: s
           <p className="muted">{t("cm.sentNote")}</p>
           <button className="btn primary" data-testid="share-see" onClick={() => void shareCall("community_open", { sent: true }).catch(() => {})}>
             {t("cm.see")}
-          </button>
-          <button className="btn small ghost" onClick={close}>
-            {t("cut.close")}
           </button>
         </div>
       )}

@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { type Reply, type Scene } from "./engine";
 import { prepareImage } from "./textures";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
@@ -110,15 +110,14 @@ export function RefImageDialog({ scene, run, onClose, onToast }: { scene: Scene;
         <span>{t("refimage.width")}</span>
         <input className="num" value={width} onChange={(e) => setWidth(e.target.value)} />
       </label>
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" disabled={!file || busy} onClick={place}>
-          {busy ? t("refimage.placing") : t("refimage.place")}
-        </button>
-        <span style={{ flex: 1 }} />
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("dialog.cancel")}
         </button>
-      </div>
+        <button className="btn primary" disabled={!file || busy} onClick={place}>
+          {busy ? t("refimage.placing") : t("refimage.place")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

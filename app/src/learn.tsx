@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { type Scene } from "./engine";
 import { store } from "./skins";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { keyText, useKeymap, withKeys } from "./keymapstore";
 import { useLocale } from "./locale";
 import { openLink } from "./links";
@@ -296,6 +296,11 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
         <div className="learn-grid">
           {lessons.map((l) => (
             <article key={l.id} className={`learn-card ${done.includes(l.id) ? "done" : ""}`}>
+              {l.demo && demos[l.demo] && (
+                <button className="demo-frame" onClick={() => setWatching(l.demo!)} aria-label={`${t("learn.watchFirst")}: ${t(`learn.lesson.${l.id}.title`)}`}>
+                  {reduce ? <span className="demo-still">{t("learn.playDemo")}</span> : <img src={demos[l.demo].gif} alt="" loading="lazy" />}
+                </button>
+              )}
               <header>
                 <b>{t(`learn.lesson.${l.id}.title`)}</b>
                 <span className="muted small">{done.includes(l.id) ? t("learn.done") : t("learn.meta").replace("{minutes}", () => String(String(l.minutes))).replace("{steps}", () => String(String(l.steps.length)))}</span>
@@ -306,12 +311,12 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
                   <li key={i}>{t(`learn.step.${l.id}.${i}.do`)}</li>
                 ))}
               </ol>
-              <div className="row gap">
+              <div className="row gap learn-go">
                 <button className="btn small" onClick={() => onStart(l.id)}>
                   {done.includes(l.id) ? t("learn.again") : t("learn.start")}
                 </button>
                 {l.demo && demos[l.demo] && (
-                  <button className="btn small ghost" onClick={() => (setTab("watch"), setWatching(l.demo!))}>
+                  <button className="btn small ghost" onClick={() => setWatching(l.demo!)}>
                     {t("learn.watchFirst")}
                   </button>
                 )}
@@ -344,16 +349,12 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
           </p>
         </div>
       )}
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <span className="muted small">{t("learn.pressHint").replace("{shortcuts}", () => String(keyText("help.shortcuts") || "?")).replace("{search}", () => String(keyText("help.search") || "Shift+S"))}</span>
-        <button className="btn small ghost" onClick={openGuide} title={t("learn.guideTip")}>
+      <SheetFoot>
+        <span className="muted small foot-note">{t("learn.pressHint").replace("{shortcuts}", () => String(keyText("help.shortcuts") || "?")).replace("{search}", () => String(keyText("help.search") || "Shift+S"))}</span>
+        <button className="btn ghost" onClick={openGuide} title={t("learn.guideTip")}>
           {t("learn.guide")}
         </button>
-        <span style={{ flex: 1 }} />
-        <button className="btn small ghost" onClick={onClose}>
-          {t("cut.close")}
-        </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

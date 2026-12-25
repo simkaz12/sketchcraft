@@ -82,7 +82,7 @@ fn site_path<'a>(path: &'a str, exts: &[&str]) -> Option<&'a str> {
 /// Read a file of at most `max` bytes: a bigger one is refused after `max + 1` bytes, never read whole.
 fn read_capped(file: &std::path::Path, max: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    std::fs::File::open(file)?.take(max as u64 + 1).read_to_end(&mut bytes)?;
+    crate::safety::open_regular(file)?.take(max as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > max {
         bail!("{} is bigger than the warehouse allows", short(&file.to_string_lossy()));
     }

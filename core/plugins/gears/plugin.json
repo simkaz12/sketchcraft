@@ -1,0 +1,25 @@
+{
+  "name": "Gears",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "True involute gears as solids you can print, cut or animate. Spur, helical and herringbone, internal ring gears, racks and straight bevel gears, sized by module or by diametral pitch, with the pressure angle, width, backlash, a shaft hole with an ISO keyway and a hub. A tooth shape that is cut under at the root (too few teeth) is shifted so it is not, or warned about. Make a meshing pair and it sits at the right centre distance, turned so the teeth go between each other. A table gives the pitch, tip, root and base diameters, centre distance and contact ratio. Every gear is one solid group; one Undo.",
+  "commands": [
+    {
+      "id": "gear",
+      "label": "Gear…",
+      "hint": "Make a spur, helical, ring, rack or bevel gear from a module and a number of teeth",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M10.5 3h3l.5 2.4 1.9.8 2.1-1.4 2.1 2.1-1.4 2.1.8 1.9L21 11v3l-2.4.5-.8 1.9 1.4 2.1-2.1 2.1-2.1-1.4-1.9.8-.5 2.4h-3l-.5-2.4-1.9-.8-2.1 1.4-2.1-2.1 1.4-2.1-.8-1.9L3 14v-3l2.4-.5.8-1.9-1.4-2.1 2.1-2.1 2.1 1.4 1.9-.8z\"/></svg>"
+    },
+    {
+      "id": "gear-pair",
+      "label": "Gear pair…",
+      "hint": "Make two gears that mesh: spur, helical, pinion and ring, pinion and rack, or bevel, at the right distance and turned to fit"
+    },
+    {
+      "id": "gear-sample",
+      "label": "Gears: sample pair",
+      "hint": "A helical pair, 16 and 40 teeth, with keyed bores and a hub, to try"
+    }
+  ]
+}

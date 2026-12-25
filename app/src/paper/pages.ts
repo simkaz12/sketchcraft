@@ -33,6 +33,8 @@ export interface SheetInfo {
   order: number;
   fields: Record<string, string>;
   issued: number;
+  /** it brings its own border and title block (an imported LayOut page): none of ours is drawn */
+  plain?: boolean;
   items: SheetItemInfo[];
 }
 
@@ -131,6 +133,17 @@ export function viewArgs(name: string): Record<string, unknown> {
   if (name === "plan") return { view: { type: "plan", cut_z: 1.2, floor_z: 0 } };
   if (ELEVATIONS[name]) return { view: { type: "elevation", dir: ELEVATIONS[name] } };
   return { from_view: name };
+}
+
+/** The round scale at which a perspective 3D view shows about as much once it is parallel (1, 2 or 5 times a power of ten). */
+export function parallelScale(v: ViewportItem): number {
+  const { eye, target, fov } = (v.view ?? {}) as { eye?: number[]; target?: number[]; fov?: number };
+  if (!eye || !target || !fov) return v.scale;
+  const tall = 2 * Math.hypot(...eye.map((x, i) => x - target[i])) * Math.tan((fov * Math.PI) / 360);
+  const n = Math.max(1, (tall * 1000) / v.rect_mm[3]);
+  if (!Number.isFinite(n)) return v.scale;
+  const p = 10 ** Math.floor(Math.log10(n));
+  return p * ([1, 2, 5].find((k) => k * p >= n * 0.9999) ?? 10);
 }
 
 /** What a viewport shows, in words ("Plan", "Front elevation", "3D view"...). */

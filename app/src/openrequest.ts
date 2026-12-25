@@ -1,4 +1,4 @@
-// A .sketchcraft or .layout file the system asked the app to open (double-click in Explorer or Finder, "Open with", a
+// A .sketchcraft, .layout or .skp file the system asked the app to open (double-click in Explorer or Finder, "Open with", a
 // second launch): the app's backend queues the path; the page opens each one exactly as File > Open does, so the title,
 // currentFile and the save destination all follow the document that is really loaded (#377).
 

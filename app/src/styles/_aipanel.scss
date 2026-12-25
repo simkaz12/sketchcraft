@@ -1,0 +1,63 @@
+// The AI tab (aipanel.tsx). The conversation scrolls, not the tab: the box to type in is always there.
+.section.ai-tab { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.ai {
+  display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; font-size: 12.5px; line-height: 1.45;
+  p { margin: 0; }
+  small { color: var(--muted); font-size: 11.5px; }
+  // a small button is quiet; the one that says yes is not
+  .btn.small.primary { background: var(--accent); color: #fff; }
+}
+.ai-note { color: var(--muted); font-size: 12px; }
+.ai-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #2f9e62; &.off { background: var(--line-strong); } }
+.ai-who { flex: none; display: flex; align-items: center; gap: 7px; white-space: nowrap; button { margin-left: auto; } }
+
+.ai-log { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; user-select: text; }
+.ai-turn { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; }
+.ai-me { align-self: flex-end; max-width: 88%; padding: 7px 11px; border-radius: 12px 12px 3px 12px; background: var(--accent-soft); color: var(--text); white-space: pre-wrap; }
+.ai-said { white-space: pre-wrap; }
+.ai-bad { color: var(--danger); }
+.ai-working {
+  display: flex; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums;
+  i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: ai-pulse 1.2s ease-in-out infinite; }
+}
+@keyframes ai-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .ai-working i { animation: none; } }
+
+.ai-did {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px;
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 3px 0; vertical-align: top; text-align: left; font-weight: 400; }
+  th { color: var(--muted); padding-right: 12px; max-width: 45%; overflow-wrap: normal; }
+  td { font-variant-numeric: tabular-nums; }
+  s { color: var(--muted); }
+  .ai-swatch { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  details { width: 100%; }
+  summary { cursor: pointer; color: var(--muted); }
+  code { display: block; max-height: 160px; overflow: auto; margin-top: 6px; font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+}
+.ai-wants {
+  padding: 10px; border-radius: 8px; background: var(--accent-soft);
+  b { font-weight: 600; }
+  .btn:not(.primary) { background: var(--panel); }
+  div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+}
+
+.ai-ask { flex: none; display: flex; flex-direction: column; gap: 7px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ai-pins { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ai-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px; border-radius: 99px; background: var(--accent-soft);
+  b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  small { white-space: nowrap; }
+  button { border: 0; background: none; color: var(--muted); padding: 2px; cursor: pointer; &:hover { color: var(--text); } }
+  &.all { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
+}
+.ai-row {
+  display: flex; gap: 6px; align-items: flex-end;
+  textarea { flex: 1; min-width: 0; resize: none; padding: 7px 9px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; }
+}
+
+.ai-first { align-items: flex-start; overflow: auto; h3 { margin: 0; font-size: 15px; } }
+.ai-agent {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px;
+  span { flex: 1; display: flex; flex-direction: column; }
+}

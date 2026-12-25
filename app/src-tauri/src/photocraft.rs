@@ -104,7 +104,7 @@ pub fn read_hash_file(path: &Path) -> Result<Option<String>, String> {
         return Err(format!("{} is not a plain file", path.display()));
     }
     let mut buf = Vec::new();
-    let f = std::fs::File::open(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let f = sketchcraft::safety::open_regular(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
     f.take(MAX_HASH_FILE + 1).read_to_end(&mut buf).map_err(|e| format!("can't read {}: {e}", path.display()))?;
     if buf.len() as u64 > MAX_HASH_FILE {
         return Ok(None);
@@ -322,7 +322,7 @@ pub fn parse_stack(xml: &str) -> Vec<Layer> {
 /// The picture to bring back: the visible layers of `<path>`, bottom to top, without the guide, as a PNG.
 pub fn read_ora(path: &Path) -> Result<Vec<u8>, String> {
     refuse_link(path)?;
-    let f = std::fs::File::open(path).map_err(|e| format!("can't open {}: {e}", path.display()))?;
+    let f = sketchcraft::safety::open_regular(path).map_err(|e| format!("can't open {}: {e}", path.display()))?;
     let mut z = zip::ZipArchive::new(f).map_err(|e| format!("{} isn't an OpenRaster file: {e}", path.display()))?;
     let mut read = |name: &str, limit: u64| -> Result<Vec<u8>, String> {
         let entry = z.by_name(name).map_err(|_| format!("the file has no {name}"))?;

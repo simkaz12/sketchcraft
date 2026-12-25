@@ -43,11 +43,13 @@ impl Step {
 
 /// What one step changed: per top-level part of the model (points, edges, faces, groups, ...),
 /// the entries that differ, with their value before and after (`None`: not there).
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Patch {
     parts: Vec<(String, Change)>,
     bytes: usize,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 enum Change {
     /// a part that is one value (the units, a list of views...): replaced whole
     Whole(Option<Value>, Option<Value>),
@@ -158,6 +160,16 @@ impl Patch {
             }
         }
         Patch { parts, bytes }
+    }
+
+    /// Every entry that changed: its part of the model, its id or name (empty for a part that is one value), before, after.
+    pub fn each(&self, mut f: impl FnMut(&str, &str, Option<&Value>, Option<&Value>)) {
+        for (part, c) in &self.parts {
+            match c {
+                Change::Whole(b, a) => f(part, "", b.as_ref(), a.as_ref()),
+                Change::Keys(k) => k.iter().for_each(|(k, b, a)| f(part, k, b.as_ref(), a.as_ref())),
+            }
+        }
     }
 
     /// No entry changed.

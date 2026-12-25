@@ -11,13 +11,14 @@
 //    at the playhead with `anim_eval`. Typing a value keys that channel at the playhead. Red: a key on this frame;
 //    orange: animated, between keys; white: no keys.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { exec, type Reply, type Scene } from "./engine";
 import { TagSelect } from "./tagselect";
 import { useLocale } from "./locale";
 import type { Sel } from "./selection";
 import type { ViewportApi } from "./Viewport";
-import { formatLength, parseLength } from "./units";
+import { formatLength, parseOneLength } from "./units";
+import { usePartSize } from "./usepartsize";
 import { keyAt, rest, snap, toFrame, type ObjectChannel } from "./anim";
 import { setAnim, useAnim } from "./animstore";
 import { poseValues, splitTransform, turnBetween, type V3 } from "./animkey";
@@ -31,14 +32,14 @@ const centre = (b: Box): V3 => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1])
 
 export type PanelTab = "channels" | "attributes" | "outliner" | "script";
 
-/** the tabs; the Attributes and Outliner contents are the app's own panels, passed in. Script is there while the Scripts dock is open (#786) */
-export function ChannelPanel({ attributes, outliner, script, children, tab: wanted, setTab }: { script?: ReactNode; attributes: ReactNode; outliner: ReactNode; children: ReactNode; tab: PanelTab; setTab: (t: PanelTab) => void }) {
+/** the tabs; the Attributes and Outliner contents are the app's own panels, passed in. The phone's drawer has an Outliner of its own and passes none. Script is there while the Scripts dock is open (#786) */
+export function ChannelPanel({ attributes, outliner, script, children, tab: wanted, setTab }: { script?: ReactNode; attributes: ReactNode; outliner?: ReactNode; children: ReactNode; tab: PanelTab; setTab: (t: PanelTab) => void }) {
   const { t } = useLocale();
-  const tab = wanted === "script" && !script ? "channels" : wanted;
+  const tab = (wanted === "script" && !script) || (wanted === "outliner" && !outliner) ? "channels" : wanted;
   const tabs: [PanelTab, string][] = [
     ["channels", "cb.tab.channels"],
     ["attributes", "cb.tab.attributes"],
-    ["outliner", "menu.outliner"],
+    ...(outliner ? [["outliner", "menu.outliner"] as [PanelTab, string]] : []),
     ...(script ? [["script", "scripts.tab"] as [PanelTab, string]] : []),
   ];
   return (
@@ -61,13 +62,17 @@ export function ChannelPanel({ attributes, outliner, script, children, tab: want
 }
 
 /** a typed number: shows `value` (or a dash when the picked things differ); Enter or leaving it applies; Escape puts it back */
-function Num({ label, value, show, parse, commit, state, unit, tip, testid, onMenu, onFocus }: { label: string; value: number | null; show: (v: number) => string; parse: (s: string) => number; commit: (v: number) => void; state?: "key" | "tween" | "none"; unit?: string; tip?: string; testid: string; onMenu?: (e: React.MouseEvent) => void; onFocus?: () => void }) {
+function Num({ label, value, show, parse, commit, bad, state, unit, tip, testid, onMenu, onFocus }: { label: string; value: number | null; show: (v: number) => string; parse: (s: string) => number; commit: (v: number) => void; bad?: (text: string) => void; state?: "key" | "tween" | "none"; unit?: string; tip?: string; testid: string; onMenu?: (e: React.MouseEvent) => void; onFocus?: () => void }) {
   const shown = value == null ? "" : show(value);
   const [text, setText] = useState<string | null>(null);
+  const dropped = useRef(false);
   const done = () => {
-    if (text == null) return;
-    const v = parse(text);
+    const skip = dropped.current || text == null || text === shown;
+    dropped.current = false;
     setText(null);
+    if (skip) return;
+    const v = parse(text);
+    if (!Number.isFinite(v)) bad?.(text);
     if (Number.isFinite(v) && text.trim() !== "" && (value == null || Math.abs(v - value) > 1e-9)) commit(v);
   };
   return (
@@ -84,7 +89,7 @@ function Num({ label, value, show, parse, commit, state, unit, tip, testid, onMe
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-            if (e.key === "Escape") (setText(null), (e.currentTarget as HTMLInputElement).blur());
+            if (e.key === "Escape") ((dropped.current = true), (e.currentTarget as HTMLInputElement).blur());
             e.stopPropagation(); // typing here isn't a tool shortcut
           }}
           onBlur={done}
@@ -97,13 +102,14 @@ function Num({ label, value, show, parse, commit, state, unit, tip, testid, onMe
 
 const common = (xs: number[]): number | null => (xs.length && xs.every((x) => Math.abs(x - xs[0]) < 1e-6) ? xs[0] : null);
 
-export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; run: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
+export function ChannelBox({ scene, sel, run, member, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; run: Run; member: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
   const { t } = useLocale();
   const a = useAnim();
   const units = scene.units || "m";
   const metric = units === "m" || units === "cm" || units === "mm";
   const len = (v: number) => (metric ? formatLength(v, units).replace(/ (m|cm|mm)$/, "") : formatLength(v, units));
-  const toLen = (s: string) => parseLength(s, units);
+  const toLen = (s: string) => parseOneLength(s, units);
+  const cantRead = (text: string) => onToast(t("model.cantRead").replace("{text}", () => text), true);
   const deg = (v: number) => `${+v.toFixed(2)}`;
   const num = (v: number) => `${+v.toFixed(3)}`;
   const toNum = (s: string) => Number.parseFloat(s);
@@ -142,6 +148,8 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
   // one component: its own turn and size
   const own = !animate && objs.length === 1 && objs[0].kind === "instance" ? splitTransform(scene.instances.find((i) => i.id === objs[0].id)!.transform) : null;
 
+  const part = usePartSize(scene, own ? objs[0].id : null);
+
   // ---- what each channel field shows
   const chIndex = (c: ObjectChannel) => ({ px: 0, py: 1, pz: 2, rx: 0, ry: 1, rz: 2, sx: 0, sy: 1, sz: 2, vis: 0 })[c];
   const value = (c: ObjectChannel): number | null => {
@@ -167,7 +175,7 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
   const batch = async (cmds: Record<string, unknown>[]) => {
     if (cmds.length === 1) return void (await run(cmds[0]));
     const b = await exec({ cmd: "begin_batch" });
-    for (const c of cmds) await exec(c);
+    for (const c of cmds) await member(c);
     await run(b.ok && typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
   };
   const commit = async (c: ObjectChannel, v: number) => {
@@ -279,7 +287,7 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
   const matColor = matName ? scene.materials.find((m) => m.name === matName)?.color : null;
   const css = (c: number[]) => `rgb(${c.map((x) => Math.round(Math.max(0, Math.min(1, x)) * 255)).join(",")})`;
   const tags = objs.map((o) => o.tag ?? "");
-  const sizeBox = whole;
+  const sizes = part ?? (whole ? [0, 1, 2].map((k) => whole.max[k] - whole.min[k]) : null);
   const locks = objs.filter((o) => o.kind === "group");
   const kinds = new Set(objs.map((o) => o.kind));
   const hiddenAll = objs.every((o) => o.hidden);
@@ -292,8 +300,8 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
       {animate && keyList(c).length > 0 && <small>{t("cb.keysAt")} {keyList(c).slice(0, 8).join(" · ")}{keyList(c).length > 8 ? " …" : ""}</small>}
     </div>
   );
-  const field = (label: string, c: ObjectChannel, show: (v: number) => string, parse: (s: string) => number, unit?: string, tip?: string) => (
-    <Num key={c} label={label} testid={`cb-${c}`} value={value(c)} show={show} parse={parse} unit={unit} tip={tip} state={stateOf(c)} commit={(v) => void commit(c, v)} onMenu={onMenu(c)} onFocus={() => pick(c)} />
+  const field = (label: string, c: ObjectChannel, show: (v: number) => string, parse: (s: string) => number, unit?: string, tip?: string, bad?: (text: string) => void) => (
+    <Num key={c} label={label} testid={`cb-${c}`} value={value(c)} show={show} parse={parse} unit={unit} tip={tip} state={stateOf(c)} commit={(v) => void commit(c, v)} bad={bad} onMenu={onMenu(c)} onFocus={() => pick(c)} />
   );
   const tipFor = (kind: "p" | "r" | "s") => (animate ? t(kind === "p" ? "cb.tip.animMove" : kind === "r" ? "cb.tip.animTurn" : "cb.tip.animScale") : kind === "p" ? t("cb.tip.pivot") : own ? t(kind === "r" ? "cb.tip.ownTurn" : "cb.tip.ownScale") : t(kind === "r" ? "cb.tip.turn" : "cb.tip.scale"));
 
@@ -322,7 +330,7 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
       </div>
 
       {section(t("cb.translate"), ["px", "py", "pz"])}
-      {AX.map((x, i) => field(`${t("cb.translate")} ${x}`, (["px", "py", "pz"] as const)[i], len, toLen, metric ? units : undefined, tipFor("p")))}
+      {AX.map((x, i) => field(`${t("cb.translate")} ${x}`, (["px", "py", "pz"] as const)[i], len, toLen, metric ? units : undefined, tipFor("p"), cantRead))}
       {section(t("cb.rotate"), ["rx", "ry", "rz"])}
       {AX.map((x, i) => field(`${t("cb.rotate")} ${x}`, (["rx", "ry", "rz"] as const)[i], deg, toNum, "°", tipFor("r")))}
       {section(t("cb.scale"), ["sx", "sy", "sz"])}
@@ -368,7 +376,7 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
           </div>
           <div className="cb-attr">
             <label>{t("cb.size")}</label>
-            <div className="cb-val tab" data-testid="cb-size">{sizeBox ? [0, 1, 2].map((k) => len(sizeBox.max[k] - sizeBox.min[k])).join(" × ") + (metric ? ` ${units}` : "") : "—"}</div>
+            <div className="cb-val tab" data-testid="cb-size">{sizes ? sizes.map(len).join(" × ") + (metric ? ` ${units}` : "") : "—"}</div>
           </div>
           <div className="cb-attr">
             <label>{t("cb.pivot")}</label>

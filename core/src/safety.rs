@@ -40,6 +40,101 @@ pub fn read_own_small(path: &Path, max: u64) -> std::io::Result<String> {
     Ok(s)
 }
 
+/// Open a file a person (or an agent) named, only if it is a regular file: a folder, a device (`/dev/zero`) or a
+/// FIFO is refused with a plain message, and one is never waited on (it is not opened for reading until the name has
+/// been looked at, and then opened without blocking). A link to an ordinary file works. The opened handle is checked
+/// too, in case the name was swapped between the look and the open.
+pub fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    let shown = path.display();
+    let refuse = |what: &str| std::io::Error::other(format!("{shown} is {what}"));
+    let kind = |m: &std::fs::Metadata| if m.is_dir() { "a folder, not a file" } else { "a device or a pipe, not an ordinary file" };
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() {
+        return Err(refuse(kind(&meta)));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let f = opts.open(path)?;
+    let opened = f.metadata()?;
+    if !opened.is_file() {
+        return Err(refuse(kind(&opened)));
+    }
+    if !on_disk(&f) {
+        return Err(refuse("a device or a pipe, not an ordinary file"));
+    }
+    Ok(f)
+}
+
+/// Is what was opened a file on a disk? Windows calls the console, a serial port or a named pipe (`CON`, `COM1`,
+/// `\\.\pipe\x`) a file when asked for its metadata, so there the handle itself is asked.
+#[cfg(windows)]
+fn on_disk(f: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle as _;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileType(handle: *mut std::ffi::c_void) -> u32;
+    }
+    const FILE_TYPE_DISK: u32 = 1;
+    // SAFETY: `f` keeps the handle open for the call, which only reads what kind it is
+    unsafe { GetFileType(f.as_raw_handle().cast()) == FILE_TYPE_DISK }
+}
+#[cfg(not(windows))]
+fn on_disk(_: &std::fs::File) -> bool {
+    true
+}
+
+/// Most bytes of material files (`.mtl`) read beside an OBJ, all of them together: they are a few KB, a big scene's a few
+/// MB, and what is read out of them takes many times that in memory.
+pub const MAX_MTL_BYTES: u64 = 16 << 20;
+
+/// The size of the regular file at `path` (what `open_regular` would read), refusing anything else.
+pub fn regular_len(path: &Path) -> std::io::Result<u64> {
+    let m = std::fs::metadata(path)?;
+    if !m.is_file() {
+        return Err(std::io::Error::other(format!("{} is not an ordinary file", path.display())));
+    }
+    Ok(m.len())
+}
+
+/// Read a regular file of at most `max` bytes: never more than `max + 1` bytes are read, whatever the size said.
+pub fn read_regular(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let too_big = || std::io::Error::other(format!("{} is more than {} MB, over what SketchCraft reads", path.display(), max >> 20));
+    let f = open_regular(path)?;
+    let len = f.metadata()?.len();
+    // one that says it is too big is not read at all
+    if len > max {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0).min(1 << 30));
+    f.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err(too_big());
+    }
+    Ok(bytes)
+}
+
+/// Read a whole regular file with no limit of ours, for formats that never had one (a scan or a drawing can be very big):
+/// as many bytes as the opened file says it has, so one that grows meanwhile can't keep the read going.
+pub fn read_regular_whole(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let f = open_regular(path)?;
+    let len = f.metadata()?.len();
+    let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0).min(1 << 30));
+    f.take(len).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// `read_regular` as text (bad UTF-8 is an error, as with `read_to_string`).
+pub fn read_regular_string(path: &Path, max: u64) -> std::io::Result<String> {
+    String::from_utf8(read_regular(path, max)?).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
+}
+
 /// A per-user folder for caches and work in progress that must outlive one
 /// call. On Unix a shared /tmp lets other users pre-create a fixed name, so
 /// it lives under the user's own ~/.cache instead (private, 0700, never a
@@ -374,13 +469,16 @@ fn read_steadily(before: FileStamp, after: Option<FileStamp>, named: Option<File
 /// Read a whole file and the version of exactly the bytes read: time, size and identity from the same open file (before
 /// and after the read, and the name still leading to it), the hash from the bytes. A file that changed while it was read
 /// is read once more (the first read let go of first); when it changes again, the bytes come with no version.
-pub fn read_versioned(path: &Path) -> std::io::Result<(Vec<u8>, Option<FileVersion>)> {
+pub fn read_versioned(path: &Path, max: u64) -> std::io::Result<(Vec<u8>, Option<FileVersion>)> {
     use std::io::Read;
     for attempt in 0..2 {
-        let mut f = std::fs::File::open(path)?;
+        let mut f = open_regular(path)?;
         let before = stamp_of(&f.metadata()?);
-        let mut bytes = Vec::with_capacity(usize::try_from(before.len).unwrap_or(0).min(1 << 30));
-        f.read_to_end(&mut bytes)?;
+        let mut bytes = Vec::with_capacity(usize::try_from(before.len.min(max)).unwrap_or(0).min(1 << 30));
+        (&mut f).take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max {
+            return Err(std::io::Error::other(format!("{} is more than {} MB, over what SketchCraft reads", path.display(), max >> 20)));
+        }
         let after = f.metadata().ok().map(|m| stamp_of(&m));
         // the name may now lead to another file (one put in its place by a rename), with the old one still open here
         let named = std::fs::metadata(path).ok().map(|m| stamp_of(&m));

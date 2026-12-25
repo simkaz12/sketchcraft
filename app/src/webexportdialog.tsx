@@ -6,7 +6,7 @@ import { LANGUAGE_TABLE } from "./languages";
 import { useLocale } from "./locale";
 import { BACKGROUNDS, bgLabel } from "./menumodel";
 import { bytes } from "./restoreclean";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import type { Cam, Styles } from "./Viewport";
 import { PAGE_CONTROLS, DEFAULT_PAGE_CONTROLS } from "./viewer/page";
 import { CONTROL_LABELS, folderName, modelName, PAGE_WORDS, viewerAssets, webCommand, type PageBackground, type WebOptions } from "./webexport";
@@ -126,17 +126,17 @@ export function WebExportDialog({ scene, styles, camera, base, onClose, onToast 
           {err}
         </div>
       )}
-      <div className="web-actions">
-        <button className="btn small" disabled={busy || empty || size == null} onClick={() => void go()} data-testid="web-go">
-          {busy ? t("web.working") : t("web.go")}
-        </button>
-        <button className="btn small" disabled={busy || empty} onClick={() => void go(true)} data-testid="web-file-only">
-          {t("web.fileOnly")}
-        </button>
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("dialog.cancel")}
         </button>
-      </div>
+        <button className="btn ghost" disabled={busy || empty} onClick={() => void go(true)} data-testid="web-file-only">
+          {t("web.fileOnly")}
+        </button>
+        <button className="btn primary" disabled={busy || empty || size == null} onClick={() => void go()} data-testid="web-go">
+          {busy ? t("web.working") : t("web.go")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

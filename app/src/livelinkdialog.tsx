@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useLocale } from "./locale";
 import { pickSave } from "./files";
 import { LINK_FORMATS, type LinkConfig, type LinkFormat, type LinkStatus } from "./livelink";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 
 export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
@@ -62,14 +62,13 @@ export function LiveLinkDialog({ status, initial, modelName, time, onStart, onSt
           <p className="muted" style={{ margin: "4px 0" }}>{t("livelink.d5")}</p>
         </div>
       )}
-      <div className="row gap" style={{ justifyContent: "flex-end" }}>
+      <SheetFoot>
         {status.on ? (
-          <button className="btn small primary" autoFocus onClick={() => (onStop(), onClose())}>{t("livelink.stop")}</button>
+          <button className="btn primary" autoFocus onClick={() => (onStop(), onClose())}>{t("livelink.stop")}</button>
         ) : (
-          <button className="btn small primary" disabled={!path} autoFocus onClick={() => path && (onStart({ format, path }), onClose())}>{t("livelink.start")}</button>
+          <button className="btn primary" disabled={!path} autoFocus onClick={() => path && (onStart({ format, path }), onClose())}>{t("livelink.start")}</button>
         )}
-        <button className="btn small" onClick={onClose}>{t("livelink.close")}</button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

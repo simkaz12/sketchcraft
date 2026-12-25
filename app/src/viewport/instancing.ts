@@ -130,7 +130,7 @@ export class InstancedLayer {
         const pg = new THREE.BufferGeometry();
         pg.setAttribute("position", new THREE.BufferAttribute(g.positions, 3));
         pg.setAttribute("normal", new THREE.BufferAttribute(averagedNormals(g.positions), 3));
-        const pm = profileMaterial(o.profileColor, 2.2, o.clip);
+        const pm = profileMaterial(o.profileColor, 2.2, o.clip, { factor: o.front.polygonOffsetFactor, units: o.front.polygonOffsetUnits });
         this.owned.push(pg, pm);
         const outline = add(new THREE.InstancedMesh(pg, pm, 1), lines);
         outline.raycast = () => {};

@@ -339,6 +339,7 @@ impl Model {
         let mut left = 0;
         for outline in &cuts.holes {
             crate::deadline::poll();
+            self.check_deadline()?;
             let Some(hole) = openings::find_hole(self, &scope, outline) else { continue };
             self.check_unlocked(&[hole.front])?;
             let before = scope.undo_point(self);
@@ -385,6 +386,7 @@ impl Model {
         scope.only_near(self, |m| {
             for (id, outline) in &outlines {
                 crate::deadline::poll();
+                m.check_deadline()?;
                 // before the host is looked for: a copy half in another opening's hole has none under its middle
                 m.refuse_clash(*id, outline, &scope)?;
                 let Some(host) = openings::host_under(m, &scope, outline) else { continue };

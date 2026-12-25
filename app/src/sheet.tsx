@@ -7,6 +7,7 @@ const sheetWidth = (width: number) => `min(${width}px, calc(100vw - 32px))`;
 
 /** The open dialogs, newest last: Escape closes only the top one. */
 const open: object[] = [];
+export const dialogOpen = () => open.length > 0;
 
 /** Escape closes the dialog or menu on top (and nothing underneath). Every dialog frame and menu uses it. */
 export function useEscapeToClose(onClose: () => void, active = true) {
@@ -31,8 +32,8 @@ export function useEscapeToClose(onClose: () => void, active = true) {
   }, [active]);
 }
 
-/** The ✕ at the top right of a dialog. Only phones show it (a full-screen sheet has no backdrop to tap and no Escape key);
- *  it does what Escape does for that dialog. Every dialog frame puts it first, so it stays in view as the sheet scrolls. */
+/** The ✕ at the top right of a dialog, and its one Close button: it does what Escape does for that dialog. Every dialog
+ *  frame puts it first, so it stays in view as the sheet scrolls. */
 export function SheetClose({ onClose }: { onClose: () => void }) {
   const { t } = useLocale();
   return (
@@ -44,13 +45,21 @@ export function SheetClose({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function Sheet({ onClose, label, className, width, children }: { onClose: () => void; label: string; className?: string; width?: number; children: ReactNode }) {
+/** `picture` puts what the dialog is about on one half (above the controls on a phone), with the choices beside it. */
+export function Sheet({ onClose, label, className, width, picture, children }: { onClose: () => void; label: string; className?: string; width?: number; picture?: ReactNode; children: ReactNode }) {
   useEscapeToClose(onClose);
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className={className ? `sheet ${className}` : "sheet"} style={width ? ({ "--sheet-width": sheetWidth(width) } as CSSProperties) : undefined} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={label}>
+      <div className={["sheet", picture && "staged", className].filter(Boolean).join(" ")} style={width ? ({ "--sheet-width": sheetWidth(width) } as CSSProperties) : undefined} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={label}>
         <SheetClose onClose={onClose} />
-        {children}
+        {picture ? (
+          <>
+            <div className="sheet-hero">{picture}</div>
+            <div className="sheet-col">{children}</div>
+          </>
+        ) : (
+          children
+        )}
       </div>
     </div>
   );
@@ -63,5 +72,21 @@ export function SheetHead({ title, note }: { title: string; note: string }) {
       <b>{title}</b>
       <span className="muted">{note}</span>
     </div>
+  );
+}
+
+/** The bar along the bottom of a dialog: its actions, the main one (`btn primary`, one per dialog) last. It stays in view
+ *  as the dialog scrolls. Closing is the ✕'s job, so a Close button does not belong here. */
+export function SheetFoot({ children }: { children: ReactNode }) {
+  return <div className="sheet-foot">{children}</div>;
+}
+
+/** The picture half of a dialog: `src` (a data URL; an empty panel until it is there) with its figures over the corner. */
+export function SheetPicture({ src, children }: { src: string | null; children?: ReactNode }) {
+  return (
+    <>
+      {src && <img src={src} alt="" data-testid="sheet-picture" />}
+      {children && <div className="hero-tags">{children}</div>}
+    </>
   );
 }

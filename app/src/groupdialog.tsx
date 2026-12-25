@@ -1,7 +1,7 @@
 // File > Build with friends…: make a room (an eight-character code to share) or join one, and the server the room is on.
 import { useState, type CSSProperties } from "react";
 import { useLocale } from "./locale";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { MAX_BUILDERS } from "./group/code";
 import { cleanServer, loadPrefs } from "./group/prefs";
 import { RoomError, type RoomErrorReason } from "./group/session";
@@ -60,15 +60,15 @@ export function GroupDialog({ onEnter, onClose }: { /** makes or joins the room;
         <div className="group-big" data-testid="group-made-code" aria-label={t("group.code")}>
           {made}
         </div>
-        <div className="row gap group-actions">
-          <button className="btn small primary" autoFocus onClick={copy} data-testid="group-copy">
-            {t(copied ? "group.copied" : "group.copy")}
-          </button>
-          <button className="btn small" onClick={onClose}>
+        <p className="muted group-fine">{t("group.madeHelp")}</p>
+        <SheetFoot>
+          <button className="btn ghost" onClick={onClose}>
             {t("group.done")}
           </button>
-        </div>
-        <p className="muted group-fine">{t("group.madeHelp")}</p>
+          <button className="btn primary" autoFocus onClick={copy} data-testid="group-copy">
+            {t(copied ? "group.copied" : "group.copy")}
+          </button>
+        </SheetFoot>
       </Sheet>
     );
 
@@ -116,14 +116,14 @@ export function GroupDialog({ onEnter, onClose }: { /** makes or joins the room;
           {problem}
         </p>
       )}
-      <div className="row gap group-actions">
-        <button className="btn small primary" disabled={busy} onClick={() => void go()} data-testid="group-go">
-          {busy ? t("group.connecting") : t(mode === "create" ? "group.go.create" : "group.go.join")}
-        </button>
-        <button className="btn small" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("group.cancel")}
         </button>
-      </div>
+        <button className="btn primary" disabled={busy} onClick={() => void go()} data-testid="group-go">
+          {busy ? t("group.connecting") : t(mode === "create" ? "group.go.create" : "group.go.join")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

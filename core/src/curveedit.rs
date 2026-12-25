@@ -14,6 +14,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 /// `Edge::knots`: the curve was drawn through the edge's `a` end, its `b` end.
 pub const KNOT_A: u8 = 1;
 pub const KNOT_B: u8 = 2;
+/// `Edge::knots`: the curve has a sharp corner at the edge's `a` end, its `b` end (#939).
+pub const CORNER_A: u8 = 4;
+pub const CORNER_B: u8 = 8;
+/// Lines welded end to end keep a corner where they turn by more than this (degrees); less is a smooth curve drawn in pieces.
+const CORNER_TURN: f64 = 30.0;
+/// Edges between two points when nothing of the curve says how many (all its sides are straight).
+const PIECES: usize = 12;
 /// The most points worked out for a curve that has none marked.
 const MAX_FITTED: usize = 60;
 /// The most evenly spaced points tried first.
@@ -38,7 +45,9 @@ pub struct CurvePoints {
     pub curve: Id,
     pub points: Vec<[f64; 3]>,
     pub closed: bool,
-    /// edges from one point to the next
+    /// which points are sharp corners: the curve stops there and starts afresh, and is straight from one corner to the next
+    pub corners: Vec<bool>,
+    /// edges from one point to the next (a straight side between two corners has one)
     pub segments: usize,
     /// false: worked out from the shape, not drawn
     pub drawn: bool,
@@ -105,6 +114,34 @@ impl Model {
         out
     }
 
+    /// The corners of a curve that are sharp.
+    fn corners_of(&self, curve: Id) -> HashSet<Id> {
+        self.edges.values().filter(|e| e.curve == Some(curve)).flat_map(|e| [(e.knots & CORNER_A != 0).then_some(e.a), (e.knots & CORNER_B != 0).then_some(e.b)]).flatten().collect()
+    }
+
+    /// Mark where lines and curves about to be welded into one meet at a corner, so that editing the weld keeps its
+    /// straight sides straight and each curve in it as it was drawn. `uses`: the welded edges at each point.
+    pub(crate) fn mark_weld_corners(&mut self, uses: &HashMap<Id, Vec<Id>>) {
+        for (&v, at) in uses {
+            let &[x, y] = at.as_slice() else { continue };
+            let (cx, cy) = (self.edges[&x].curve, self.edges[&y].curve);
+            if cx.is_some() && cx == cy {
+                continue; // inside one curve: as it was
+            }
+            let way = |k: Id| {
+                let e = &self.edges[&k];
+                (self.p(if e.a == v { e.b } else { e.a }) - self.p(v)).normalize_or_zero()
+            };
+            // (two loose lines: a corner only if they turn enough; anything meeting a curve ends that curve)
+            let corner = cx.is_some() || cy.is_some() || (-way(x)).dot(way(y)) < CORNER_TURN.to_radians().cos();
+            for k in [x, y] {
+                let e = self.edges.get_mut(&k).unwrap();
+                let bits = if e.a == v { KNOT_A | CORNER_A } else { KNOT_B | CORNER_B };
+                e.knots = if corner { e.knots | bits } else { e.knots & !bits };
+            }
+        }
+    }
+
     /// Remember the points a new curve was drawn through.
     pub(crate) fn mark_knots(&mut self, curve: Id, points: &[DVec3]) {
         let mine: Vec<Id> = self.edges.iter().filter(|(_, e)| e.curve == Some(curve)).map(|(&k, _)| k).collect();
@@ -125,6 +162,12 @@ impl Model {
     fn run_points(&self, run: &Run) -> CurvePoints {
         let pts = self.pts(&run.verts);
         let marked = self.knots_of(run.curve);
+        let sharp = self.corners_of(run.curve);
+        // (the ends of an open curve are ends, not corners)
+        let bends: Vec<usize> = (0..pts.len()).filter(|&i| sharp.contains(&run.verts[i]) && (run.closed || (i > 0 && i + 1 < pts.len()))).collect();
+        if !bends.is_empty() {
+            return self.cornered_points(run, &pts, &marked, &bends);
+        }
         let mut at: Vec<usize> = (0..pts.len()).filter(|&i| marked.contains(&run.verts[i])).collect();
         let drawn = at.len() >= if run.closed { 3 } else { 2 };
         if !drawn {
@@ -139,17 +182,64 @@ impl Model {
         // (worked-out points: never coarser than the curve is now)
         let per = run.edges.len() as f64 / spans as f64;
         let segments = (if drawn { per.round() } else { per.ceil() } as usize).max(1);
-        CurvePoints { curve: run.curve, points: at.iter().map(|&i| pts[i].to_array()).collect(), closed: run.closed, segments, drawn }
+        CurvePoints { curve: run.curve, points: at.iter().map(|&i| pts[i].to_array()).collect(), closed: run.closed, corners: vec![false; at.len()], segments, drawn }
+    }
+
+    /// `run_points` for a curve with sharp corners: each stretch from one to the next is a line or a curve of its own.
+    fn cornered_points(&self, run: &Run, pts: &[DVec3], marked: &HashSet<Id>, bends: &[usize]) -> CurvePoints {
+        let n = pts.len();
+        let mut stops = bends.to_vec();
+        if run.closed {
+            stops.push(bends[0] + n);
+        } else {
+            stops.insert(0, 0);
+            stops.push(n - 1);
+        }
+        let (mut at, mut segments, mut drawn): (Vec<usize>, usize, bool) = (vec![], 0, true);
+        for w in stops.windows(2) {
+            let (from, to) = (w[0], w[1]);
+            at.push(from % n);
+            if to - from < 2 {
+                continue;
+            }
+            let mut inner: Vec<usize> = (from + 1..to).filter(|i| marked.contains(&run.verts[i % n])).collect();
+            if inner.is_empty() {
+                // an arc, or lines that turn a little at a time: points that draw the same shape
+                let part: Vec<DVec3> = (from..=to).map(|i| pts[i % n]).collect();
+                let fitted = fit(&part, false);
+                inner = fitted[1..fitted.len() - 1].iter().map(|i| from + i).collect();
+                drawn = false;
+            }
+            if !inner.is_empty() {
+                segments = segments.max(((to - from) as f64 / (inner.len() + 1) as f64).round() as usize);
+            }
+            at.extend(inner.iter().map(|i| i % n));
+        }
+        if !run.closed {
+            at.push(n - 1);
+        }
+        // a closed curve's first point is the one its corners are counted from
+        at.sort_unstable();
+        at.dedup();
+        CurvePoints { curve: run.curve, points: at.iter().map(|&i| pts[i].to_array()).collect(), closed: run.closed, corners: at.iter().map(|i| bends.contains(i)).collect(), segments: if segments == 0 { PIECES } else { segments }, drawn }
     }
 
     /// Draw a curve through other points. With as many edges as before its corners only move, and everything joined to
     /// them follows. With more or fewer, its inside is made again: that needs faces to have all of the curve on their
-    /// outline, and nothing else joined to its middle. `most`: the most edges it may have.
-    pub fn curve_edit(&mut self, edge: Id, points: &[DVec3], segments: Option<usize>, most: usize) -> Result<CurveEdited> {
+    /// outline, and nothing else joined to its middle. `corners`: which points are sharp (none given: those that were).
+    /// `most`: the most edges it may have.
+    pub fn curve_edit(&mut self, edge: Id, points: &[DVec3], corners: Option<&[bool]>, segments: Option<usize>, most: usize) -> Result<CurveEdited> {
         let run = self.curve_run(edge)?;
         self.check_unlocked(&run.edges)?;
-        let k = segments.unwrap_or_else(|| self.run_points(&run).segments).clamp(1, crate::curves::MAX_SPAN_SEGMENTS);
-        let mut new = spline_points(points, run.closed, k)?;
+        let was = self.run_points(&run);
+        let k = segments.unwrap_or(was.segments).clamp(1, crate::curves::MAX_SPAN_SEGMENTS);
+        let corners: Vec<bool> = match corners {
+            Some(c) if c.len() != points.len() => bail!("corners says yes or no for each point: {} points, {} corners", points.len(), c.len()),
+            Some(c) => c.to_vec(),
+            None if points.len() == was.points.len() => was.corners,
+            None => points.iter().map(|p| was.points.iter().zip(&was.corners).any(|(q, &c)| c && p.distance(DVec3::from(*q)) < 1e-9)).collect(),
+        };
+        let (mut new, knots) = through(points, &corners, run.closed, k, most)?;
         if run.closed {
             new.pop();
         }
@@ -168,10 +258,15 @@ impl Model {
         }
         let (edges, moved) = if new.len() == run.verts.len() { self.move_run(&run, &new)? } else { self.remake_run(&run, &new, &whole)? };
         for (i, e) in edges.iter().enumerate() {
-            let (a, knot) = (moved[i], |j: usize| if run.closed { (j % moved.len()) % k == 0 } else { j % k == 0 });
+            let (a, knot) = (moved[i], |j: usize| knots.get(&if run.closed { j % moved.len() } else { j }).copied());
             let e = self.edges.get_mut(e).unwrap();
-            let (first, second) = if e.a == a { (KNOT_A, KNOT_B) } else { (KNOT_B, KNOT_A) };
-            e.knots = if knot(i) { first } else { 0 } | if knot(i + 1) { second } else { 0 };
+            let bits = |at_a: bool, sharp: Option<bool>| match (sharp, at_a) {
+                (None, _) => 0,
+                (Some(c), true) => KNOT_A | if c { CORNER_A } else { 0 },
+                (Some(c), false) => KNOT_B | if c { CORNER_B } else { 0 },
+            };
+            let forward = e.a == a;
+            e.knots = bits(forward, knot(i)) | bits(!forward, knot(i + 1));
         }
         self.fold(&moved.iter().copied().collect());
         Ok(CurveEdited { curve: run.curve, edges, points: points.len() })
@@ -238,6 +333,54 @@ impl Model {
             .collect();
         Ok((edges, verts))
     }
+}
+
+/// The corners of a curve through `points`, and which of them are points (and sharp). It stops at each sharp point and
+/// starts afresh, so it is straight between two of them (one edge); elsewhere `k` edges go from one point to the next.
+fn through(points: &[DVec3], corners: &[bool], closed: bool, k: usize, most: usize) -> Result<(Vec<DVec3>, HashMap<usize, bool>)> {
+    let n = points.len();
+    let bends: Vec<usize> = (0..n).filter(|&i| corners[i] && (closed || (i > 0 && i + 1 < n))).collect();
+    if bends.is_empty() {
+        let line = spline_points(points, closed, k)?;
+        let knots = (0..line.len()).step_by(k).map(|i| (i, false)).collect();
+        return Ok((line, knots));
+    }
+    if closed && n < 3 {
+        bail!("a closed curve needs at least 3 different points");
+    }
+    if n.saturating_mul(k) > most.saturating_add(k) {
+        bail!("that curve would have about {} edges; the most is {most} (use fewer points or segments)", n.saturating_mul(k));
+    }
+    let mut stops = bends.clone();
+    if closed {
+        stops.push(bends[0] + n);
+    } else {
+        stops.insert(0, 0);
+        stops.push(n - 1);
+    }
+    // the corners from each point up to (not with) the next, put in the order of the points
+    let mut spans: Vec<Vec<DVec3>> = vec![vec![]; n];
+    for w in stops.windows(2) {
+        let part: Vec<DVec3> = (w[0]..=w[1]).map(|i| points[i % n]).collect();
+        if part.windows(2).any(|p| !(p[0].distance(p[1]) > crate::model::WELD)) {
+            bail!("two of the curve's points are in one place");
+        }
+        let each = if part.len() == 2 { 1 } else { k };
+        let line = if each == 1 { part } else { spline_points(&part, false, k)? };
+        if line.len() != each * (w[1] - w[0]) + 1 {
+            bail!("two of the curve's points are in one place");
+        }
+        for (j, s) in line[..line.len() - 1].chunks(each).enumerate() {
+            spans[(w[0] + j) % n] = s.to_vec();
+        }
+    }
+    let (mut out, mut knots) = (vec![], HashMap::new());
+    for (i, s) in spans.into_iter().enumerate() {
+        knots.insert(out.len(), bends.contains(&i));
+        out.extend(s);
+    }
+    out.push(points[if closed { 0 } else { n - 1 }]);
+    Ok((out, knots))
 }
 
 /// Where all of the curve runs along a loop: the loop's index of its first corner, and whether the loop goes the same way.

@@ -264,7 +264,7 @@ pub fn sample(id: &str, name: &str) -> Result<Value> {
         }
     }
     let mut b = Vec::new();
-    std::fs::File::open(&path)?.take(MAX_SAMPLE + 1).read_to_end(&mut b)?;
+    crate::safety::open_regular(&path)?.take(MAX_SAMPLE + 1).read_to_end(&mut b)?;
     if b.len() as u64 > MAX_SAMPLE {
         bail!("the sample is over 4 MB");
     }

@@ -121,7 +121,8 @@ await p.getByRole('menuitem', { name: 'File' }).or(p.locator('.menubar button', 
 await wait(200);
 await p.getByText('Export', { exact: false }).first().hover();
 await wait(300);
-const glbItem = p.getByText(/glTF|\.glb|GLB/).first();
+// the menu's Import item names glTF/GLB too: the export is the last one
+const glbItem = p.getByRole('menuitem', { name: /glTF|\.glb|GLB/ }).filter({ hasNotText: /Import/ }).first();
 if (await glbItem.count()) await glbItem.click();
 const g = await glb;
 check(!!g && /\.glb$/.test(g.suggestedFilename()), 'File › Export › glTF downloads a .glb', g?.suggestedFilename() ?? 'no download');

@@ -1,4 +1,5 @@
 // Scripts (#786): running the script that shows. One run at a time; a value changed meanwhile runs once more at the end.
+import { rootPlacements } from "../editcontext";
 import { problem } from "../debug/log";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { exec, execPlugin, type Scene } from "../engine";
@@ -43,8 +44,8 @@ export function useScriptRunner({ scene, sel, runScript, refresh, fit }: { /** b
 
   const runOne = useCallback(async (script: Script) => {
     const { scene: now, sel: picked, runScript: go, refresh: redraw } = live.current;
-    const placed = now?.instances ?? [];
-    const old = script.object ? objectOf(script, placed, picked.instances, scriptsState().built.get(script.id)) : undefined;
+    const placed = rootPlacements(now);
+    const old = script.object ? objectOf(script, placed, now?.editing == null ? picked.instances : [], scriptsState().built.get(script.id)) : undefined;
     const build = script.object ? objectBuild(script, old, placed, (cmd) => execPlugin(cmd, RUNNER_ID)) : null;
     let error: { text: string; line?: number } | null = null;
     let stopped = false;

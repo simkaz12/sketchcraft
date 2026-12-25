@@ -2,10 +2,32 @@
 //! Arms of `Engine::run`; each works on the model being edited (inside `edit`, the open component's definition).
 
 use super::*;
+use glam::DMat4;
 
 impl Engine {
     pub(super) fn run_draw(&mut self, cmd: Command) -> Result<Value> {
         let untrusted = self.untrusted;
+        let own_box = match &cmd {
+            Command::Scale { ids, local: true, .. } => ids.first().and_then(|&id| Model::placed_box(&self.model, &self.open_path, id)),
+            _ => None,
+        };
+        let shown = Model::shown_transform(&self.model, &self.open_path);
+        let bounds = match &cmd {
+            Command::Move { ids, to: Some(_), .. } | Command::Scale { ids, to: Some(_), local: false, .. } => {
+                Some(Model::shown_bounds(&self.model, &self.open_path, ids))
+            }
+            _ => None,
+        };
+        let contact = match &cmd {
+            Command::Scale { ids, to, local, keep_contact: true, .. } => match ids[..] {
+                [id] => {
+                    let axes = if to.is_some() { shown.inverse() } else { DMat4::IDENTITY };
+                    Model::contact_anchor(&self.model, &self.open_path, id, *local, axes)
+                }
+                _ => None,
+            },
+            _ => None,
+        };
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Scad { source, overrides } => {
@@ -19,7 +41,7 @@ impl Engine {
             }
             Command::New { figure } => {
                 // a new model is the whole file's, even when a component is open for editing (that one goes with the old model)
-                self.ctx = None;
+                self.close_all();
                 self.model = Model::default();
                 let m = &mut self.model;
                 match figure.as_deref() {
@@ -138,9 +160,9 @@ impl Engine {
                 json!({"edges": r.edges, "faces": r.faces, "face": r.faces.last(), "curve": r.curve, "points": r.points})
             }
             Command::CurvePoints { edge } => serde_json::to_value(m.curve_points(edge)?)?,
-            Command::CurveEdit { edge, points, segments } => {
+            Command::CurveEdit { edge, points, corners, segments } => {
                 let most = if untrusted { crate::policy::MAX_CURVE_EDGES_UNTRUSTED } else { crate::curves::MAX_CURVE_EDGES };
-                let r = m.curve_edit(edge, &points.into_iter().map(v3).collect::<Vec<_>>(), segments, most)?;
+                let r = m.curve_edit(edge, &points.into_iter().map(v3).collect::<Vec<_>>(), corners.as_deref(), segments, most)?;
                 json!({"curve": r.curve, "edges": r.edges, "points": r.points})
             }
             Command::MakeFaces { ids, open_holes } => {
@@ -193,12 +215,23 @@ impl Engine {
                 json!({"face": ids[0], "created": &ids[1..]})
             }
             // a door or window that cuts takes its hole with it: the old one fills and a new one opens (#608)
-            Command::Move { ids, by } => m.keep_closed(|m| {
-                let cuts = m.cuts_before(&ids);
-                let moved = m.translate(&ids, v3(by))?;
-                let left = m.recut_after(&cuts)?;
-                Ok(holes_left(json!({"moved": moved}), left))
-            })?,
+            Command::Move { ids, by, to } => {
+                let by = match (by, to) {
+                    (Some(by), None) => v3(by),
+                    (None, Some(to)) => {
+                        let (low, _) = bounds.expect("measured for `to`")?;
+                        let Some(step) = to.offset(low)? else { return Ok(json!({"moved": 0, "unchanged": true})) };
+                        shown.inverse().transform_vector3(step)
+                    }
+                    _ => bail!("move takes either by or to"),
+                };
+                m.keep_closed(|m| {
+                    let cuts = m.cuts_before(&ids);
+                    let moved = m.translate(&ids, by)?;
+                    let left = m.recut_after(&cuts)?;
+                    Ok(holes_left(json!({"moved": moved}), left))
+                })?
+            }
             // like Move (#608): a door or window that cuts carries its hole when it is turned or scaled (#846/#22)
             Command::Rotate { ids, center, axis, angle, copies: 0 } => m.keep_closed(|m| {
                 let cuts = m.cuts_before(&ids);
@@ -207,14 +240,36 @@ impl Engine {
                 Ok(holes_left(json!({"moved": moved}), left))
             })?,
             Command::Rotate { ids, center, axis, angle, copies } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.rotate_array(&ids, v3(center), v3(axis), angle, copies))?}),
-            Command::Scale { ids, center, factor } => {
-                let f = match factor {
-                    Factor::Uniform(k) => DVec3::splat(k),
-                    Factor::Axes(a) => v3(a),
+            Command::Scale { ids, center, factor, to, local, .. } => {
+                let center = contact.or(center.map(v3));
+                let (f, world) = match (factor, to) {
+                    (Some(Factor::Uniform(k)), None) => (DVec3::splat(k), None),
+                    (Some(Factor::Axes(a)), None) => (v3(a), None),
+                    (None, Some(to)) => {
+                        let (size, low) = if local {
+                            let [id] = ids[..] else { bail!("scaling along its own axes takes one component") };
+                            let Some(placed) = own_box else { bail!("{id} is not a component placement") };
+                            (Model::own_size(placed), DVec3::ZERO)
+                        } else {
+                            let (low, high) = bounds.expect("measured for `to`")?;
+                            (high - low, low)
+                        };
+                        let Some(f) = to.factor(size)? else { return Ok(json!({"moved": 0, "unchanged": true})) };
+                        (f, (!local).then_some(low))
+                    }
+                    _ => bail!("scale takes either factor or to"),
                 };
                 m.keep_closed(|m| {
                     let cuts = m.cuts_before(&ids);
-                    let moved = m.scale(&ids, v3(center), f)?;
+                    let moved = if local {
+                        m.scale_along_own_axes(&ids, own_box, center, f)?
+                    } else if let Some(low) = world {
+                        let about = center.map_or(low, |c| shown.transform_point3(c));
+                        let stretch = DMat4::from_translation(about) * DMat4::from_scale(f) * DMat4::from_translation(-about);
+                        m.transform(&ids, shown.inverse() * stretch * shown)?
+                    } else {
+                        m.scale(&ids, center.ok_or_else(|| anyhow::anyhow!("scale needs a center"))?, f)?
+                    };
                     let left = m.recut_after(&cuts)?;
                     Ok(holes_left(json!({"moved": moved}), left))
                 })?

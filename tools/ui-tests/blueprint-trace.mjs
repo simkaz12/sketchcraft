@@ -108,9 +108,9 @@ try {
   console.log('\n## preview: what was found, before anything is built');
   await form().locator('.plugin-text', { hasText: /Found/ }).waitFor({ timeout: 20000 });
   const found = await form().locator('.plugin-text').innerText();
-  check(/Found 8 walls/.test(found) && /4 doors/.test(found) && /5 windows/.test(found) && /0 passages/.test(found) && /1 stair run/.test(found), 'the counts: 8 walls, 4 doors, 5 windows, 0 passages, 1 stair run', found.split('\n')[0]);
+  check(/Found 8 walls/.test(found) && /4 doors/.test(found) && /4 windows/.test(found) && /1 passage\b/.test(found) && /1 stair run/.test(found), 'the counts: 8 walls, 4 doors, 4 windows, 1 passage, 1 stair run', found.split('\n')[0]);
   check(/close in 5 rooms/.test(found), 'they close in 5 rooms', found);
-  check(/weak part/.test(found), 'and it says where the method is weak');
+  check(/missed or misread/.test(found), 'and it says what to look at on a blurry scan');
   await shot('preview');
   s = await pageScene(p);
   check(!names(s).includes('Traced plan'), 'nothing is built yet');

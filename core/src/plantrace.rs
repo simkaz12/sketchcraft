@@ -1,13 +1,14 @@
 //! `trace_plan`: a floor-plan image (PNG or JPEG, a scan or an export) read into walls, door and window openings and
-//! stairs, with plain computer vision (no learning). A Rust port of the feasibility prototype in
-//! `tools/blueprint-trace` on the `proto/blueprint-trace` branch (cvtrace.py).
+//! stairs, with plain computer vision (no learning). A Rust port of the feasibility prototype (#531), grown since.
 //!
 //! The pipeline: grey -> deskew (the tilt that makes the dark pixels line up in rows and columns) -> Otsu threshold ->
-//! drop letter-sized blobs -> stairs (runs of equally spaced short parallel lines, erased afterwards) -> if the walls are
-//! drawn as double lines, fill them -> a 0.1 m opening (kills arcs, leaves, window lines) -> long horizontal and vertical
+//! drop letter-sized blobs -> stairs (runs of equally spaced short parallel lines, erased afterwards; the pale ones of a
+//! scan are looked for in the grey picture) -> if the walls are
+//! drawn as double lines, fill them no wider than the walls' own thickness -> a 0.1 m opening (kills arcs, leaves, window lines) -> long horizontal and vertical
 //! runs are walls (centreline and thickness from the run) -> along each wall, a gap of 0.4 to 3 m up to the next wall
 //! is an opening: a door when a swing's worth of ink sits beside it, a window when there are lines inside it, else a
 //! plain opening (a passage) -> hollow-style windows (ink along the centreline of an otherwise empty wall).
+//! On double-line plans a "wall" that is nearly all gap is dropped: it is a scrap of lettering or a door's leaf.
 //!
 //! It works in pixels. The caller gives `scale`, the pixels per metre, which is all the real world the tracer needs
 //! (the person's two clicks and a typed length give it). No threads, no clocks: it builds for the browser engine too.
@@ -517,6 +518,18 @@ fn kk(v: f64) -> usize {
 /// Blobs the size of a letter or a word, which a wall network never is.
 fn drop_small(b: &mut Mask, s: f64) {
     let (lab, st) = components8(b);
+    // the longest unbroken row of each blob: a piece of wall has one along most of its length, words never do
+    let mut longest = vec![0i32; st.len()];
+    for row in lab.chunks(b.w.max(1)) {
+        let (mut last, mut n) = (0u32, 0i32);
+        for &l in row {
+            n = if l == last { n + 1 } else { 1 };
+            last = l;
+            if l != 0 {
+                longest[l as usize] = longest[l as usize].max(n);
+            }
+        }
+    }
     let small: Vec<bool> = st
         .iter()
         .enumerate()
@@ -525,7 +538,7 @@ fn drop_small(b: &mut Mask, s: f64) {
                 return false;
             }
             let (w, h) = (a.w as f64, a.h as f64);
-            (w < 0.5 * s && h < 0.5 * s) || (h < 0.4 * s && w < 2.5 * s && (a.area as f64) < 0.3 * w * h)
+            (w < 0.5 * s && h < 0.5 * s) || (h < 0.4 * s && w < 2.5 * s && ((a.area as f64) < 0.3 * w * h || (longest[i] as f64) < 0.7 * w))
         })
         .collect();
     for (v, l) in b.d.iter_mut().zip(&lab) {
@@ -630,13 +643,135 @@ fn find_stairs(b: &Mask, s: f64) -> Vec<StairPx> {
     out
 }
 
+/// Stairs whose treads are too pale for the black-and-white picture (a scan's 1 px lines blur to a light grey): the same
+/// evenly spaced short lines, looked for in the grey itself. Averaging along a line takes the noise out, so one a little
+/// darker than the paper on both its sides shows. A tread hidden by a word or a speck may be missing from the row.
+fn faint_stairs(g: &Gray, s: f64) -> Vec<StairPx> {
+    let mut out = Vec::new();
+    let half = kk(0.12 * s).max(3);
+    let off = kk(0.05 * s).clamp(3, 12);
+    for ori in ['h', 'v'] {
+        let t;
+        let p = if ori == 'h' {
+            g
+        } else {
+            let mut d = vec![0u8; g.d.len()];
+            for y in 0..g.h {
+                for x in 0..g.w {
+                    d[x * g.h + y] = g.d[y * g.w + x];
+                }
+            }
+            t = Gray { w: g.h, h: g.w, d };
+            &t
+        };
+        let (w, h) = (p.w, p.h);
+        if h <= 2 * off || w < 3 {
+            continue;
+        }
+        // each pixel's average along its row
+        let mut avg = vec![0f32; w * h];
+        let mut pre = vec![0u32; w + 1];
+        for y in 0..h {
+            for x in 0..w {
+                pre[x + 1] = pre[x] + p.d[y * w + x] as u32;
+            }
+            for x in 0..w {
+                let (a, b) = (x.saturating_sub(half), (x + half + 1).min(w));
+                avg[y * w + x] = (pre[b] - pre[a]) as f32 / (b - a) as f32;
+            }
+        }
+        // darker than both sides, and the darkest of its own few rows
+        let dip = |x: usize, y: usize| avg[(y - off) * w + x].min(avg[(y + off) * w + x]) - avg[y * w + x];
+        let mut lines = Mask::new(w, h);
+        for y in off..h - off {
+            for x in 0..w {
+                let v = avg[y * w + x];
+                if dip(x, y) >= FAINT_DIP && v <= avg[(y - 1) * w + x] && v <= avg[(y + 1) * w + x] {
+                    lines.d[y * w + x] = 1;
+                }
+            }
+        }
+        // the darkest row wanders by a pixel along a line that isn't quite level
+        let run = open(&close(&dilate(&lines, 1, 3, false), kk(0.12 * s), 1), kk(0.3 * s), 1);
+        let (_, st) = components8(&run);
+        let mut pieces: Vec<[i32; 3]> = st.iter().skip(1).filter(|a| a.h <= 8 && (0.5 * s..=1.6 * s).contains(&(a.w as f64))).map(|a| [a.x, a.y + a.h / 2, a.w]).collect();
+        pieces.sort_by_key(|q| q[1]);
+        let near = (0.15 * s) as i32;
+        let mut used = vec![false; pieces.len()];
+        for i in 0..pieces.len() {
+            if used[i] {
+                continue;
+            }
+            let q = pieces[i];
+            let grp: Vec<usize> = (i..pieces.len()).filter(|&j| !used[j] && (pieces[j][0] - q[0]).abs() <= near && (pieces[j][0] + pieces[j][2] - q[0] - q[2]).abs() <= near).collect();
+            // the longest row of lines at one spacing from this one on, stepping over at most one missing tread at a time
+            let mut best: Vec<usize> = Vec::new();
+            for &j in &grp[1..] {
+                let pitch = (pieces[j][1] - q[1]) as f64;
+                if !(0.2 * s..=0.4 * s).contains(&pitch) {
+                    continue;
+                }
+                let (mut row, mut step, mut missed) = (vec![i, j], pitch, 0usize);
+                for &k in &grp {
+                    let last = pieces[*row.last().unwrap()][1];
+                    let n = ((pieces[k][1] - last) as f64 / step).round();
+                    if (1.0..=2.0).contains(&n) && ((pieces[k][1] - last) as f64 - n * step).abs() <= (0.04 * s).max(1.5) {
+                        missed += n as usize - 1;
+                        row.push(k);
+                        step = (pieces[k][1] - q[1]) as f64 / (row.len() - 1 + missed) as f64;
+                    }
+                }
+                if missed * 4 <= row.len() && row.len() > best.len() {
+                    best = row;
+                }
+            }
+            if best.len() < 5 {
+                continue;
+            }
+            for &j in &best {
+                used[j] = true;
+            }
+            let mut a: Vec<f64> = best.iter().map(|&j| pieces[j][0] as f64).collect();
+            let mut b: Vec<f64> = best.iter().map(|&j| (pieces[j][0] + pieces[j][2]) as f64).collect();
+            let (x0, x1) = (median(&mut a) as i32, median(&mut b) as i32);
+            let (y0, y1) = (q[1], pieces[*best.last().unwrap()][1]);
+            let (rect, dir) = if ori == 'h' { ([x0, y0, x1, y1 + 1], "y") } else { ([y0, x0, y1 + 1, x1], "x") };
+            out.push(StairPx { rect, dir, treads: best.len() });
+        }
+    }
+    out
+}
+
+/// Averaging along a tread carries it a little way into the wall it ends at: back to the wall's near face.
+fn between_walls(mut st: StairPx, b: &Mask, s: f64) -> StairPx {
+    let along_x = st.dir == "y"; // the treads run along x
+    let (lo, hi, from, to) = if along_x { (0, 2, st.rect[1], st.rect[3]) } else { (1, 3, st.rect[0], st.rect[2]) };
+    let wall = |c: i32| {
+        let n = (from..to).filter(|&k| if along_x { ink_raw(b, c as i64, k as i64) } else { ink_raw(b, k as i64, c as i64) }).count();
+        n * 2 > (to - from).max(1) as usize
+    };
+    let reach = (0.2 * s) as i32;
+    let (a, z) = (st.rect[lo], st.rect[hi]);
+    if let Some(c) = (a..a + reach).rev().find(|c| wall(*c)) {
+        st.rect[lo] = c + 1;
+    }
+    if let Some(c) = (z - reach..z).find(|c| wall(*c)) {
+        st.rect[hi] = c;
+    }
+    st
+}
+
+/// How much darker than the paper beside it (of 255) a line has to be, averaged along its length, to count as drawn.
+const FAINT_DIP: f32 = 9.0;
+
 /// A wall band along the x axis: (centre across, thickness, x0, x1), keyed by its label.
 type Band = (f64, f64, f64, f64);
 
 /// Wall bands along x: long horizontal runs of `m`. Returns the label picture (only the kept bands) and the bands.
+/// `shortest` is the least run that counts: longer than the walls are thick, or the walls going the other way count too.
 /// Short stubs (0.25 to 0.45 m, e.g. beside a narrow stair opening) count only when as thick as the long walls.
-fn bands(m: &Mask, s: f64) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
-    let r = open(m, kk(0.27 * s), 1);
+fn bands(m: &Mask, s: f64, shortest: usize) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
+    let r = open(m, shortest, 1);
     let (lab, st) = components8(&r);
     let w = m.w;
     let mut raw: Vec<(u32, Band)> = Vec::new();
@@ -679,7 +814,7 @@ fn bands(m: &Mask, s: f64) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
     let mut keep: HashMap<u32, Band> = HashMap::new();
     let mut order: Vec<u32> = Vec::new();
     for (i, v) in raw {
-        if (v.3 - v.2 >= 0.45 * s || (v.1 - tref).abs() <= 0.25 * tref) && (nlongs < 3 || v.1 >= 0.45 * tref) {
+        if (v.3 - v.2 >= 0.45 * s || (v.1 - tref).abs() <= 0.25 * tref) && (nlongs < 3 || v.1 >= 0.33 * tref) {
             keep.insert(i, v);
             order.push(i);
         }
@@ -691,6 +826,40 @@ fn bands(m: &Mask, s: f64) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
         }
     }
     (kl, keep, order)
+}
+
+/// How thick the walls get, in pixels: every pixel is as thick as the shorter of its row and its column, and four fifths of
+/// the walls' length is this thick or less (thin partitions can be most of a plan whose outside walls are three times
+/// as thick).
+fn wall_thickness(m: &Mask) -> f64 {
+    let runs = |m: &Mask| -> Vec<u32> {
+        let mut out = vec![0u32; m.d.len()];
+        for (row, out) in m.d.chunks(m.w.max(1)).zip(out.chunks_mut(m.w.max(1))) {
+            let mut x = 0;
+            while x < row.len() {
+                let n = row[x..].iter().take_while(|v| **v != 0).count();
+                out[x..x + n].fill(n as u32);
+                x += n.max(1);
+            }
+        }
+        out
+    };
+    let across = runs(m);
+    let down = transpose_u32(&runs(&m.transposed()), m.h, m.w);
+    // a wall t thick has t pixels for each pixel of its length
+    let mut length = vec![0f64; m.w.max(m.h) + 1];
+    for (a, d) in across.iter().zip(&down) {
+        let t = *a.min(d) as usize;
+        if t > 0 {
+            length[t] += 1.0 / t as f64;
+        }
+    }
+    let most = length.iter().sum::<f64>() * 0.8;
+    let mut sum = 0.0;
+    length.iter().position(|l| {
+        sum += l;
+        sum >= most
+    }).unwrap_or(0) as f64
 }
 
 struct AxisOut {
@@ -849,6 +1018,30 @@ fn axis_pass(m: &Mask, lb_a: &[u32], lb_b: &[u32], cc_a: &HashMap<u32, Band>, or
     AxisOut { walls: out, spans: sp }
 }
 
+/// Filling double lines also fills scraps that are no wall (a room's name, a door's leaf), and a scrap reaches across the
+/// room to the walls either side. A real wall is mostly wall: one that is nearly all gap goes, with the openings in it,
+/// and sooner when it is thinner than the `usual` wall.
+fn drop_mostly_gap(o: &mut AxisOut, m: &Mask, usual: f64) {
+    let mut gone: Vec<(f64, f64, f64, f64)> = Vec::new();
+    o.walls.retain(|&(a, b, yc, t)| {
+        let (y, x0, x1) = (yc.round() as i64, a.min(b).max(0.0) as usize, (a.max(b).max(0.0) as usize).min(m.w));
+        if y < 0 || y >= m.h as i64 || x1 <= x0 {
+            return true;
+        }
+        let row = &m.d[y as usize * m.w..][..m.w];
+        let filled = row[x0..x1].iter().filter(|v| **v != 0).count() as f64 / (x1 - x0) as f64;
+        let keep = filled >= if t < 0.75 * usual { 0.45 } else { 0.25 };
+        if !keep {
+            gone.push((x0 as f64, x1 as f64, yc, t));
+        }
+        keep
+    });
+    o.spans.retain(|&(a, b, y)| {
+        let mid = (a + b) / 2.0;
+        !gone.iter().any(|g| mid >= g.0 && mid <= g.1 && (y as f64 - g.2).abs() <= g.3 / 2.0 + 1.0)
+    });
+}
+
 fn transpose_u32(l: &[u32], w: usize, h: usize) -> Vec<u32> {
     let mut t = vec![0u32; l.len()];
     for y in 0..h {
@@ -870,7 +1063,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
     }
     let mut b = bw;
     drop_small(&mut b, s);
-    let stairs = find_stairs(&b, s);
+    let mut stairs = find_stairs(&b, s);
     for st in &stairs {
         let [x0, y0, x1, y1] = st.rect;
         for y in (y0 - 2).max(0)..(y1 + 2).min(h as i32) {
@@ -879,27 +1072,45 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
             }
         }
     }
+    // pale treads never made it into the black and white picture, so there is nothing of theirs to erase
+    for f in faint_stairs(gray, s) {
+        let f = between_walls(f, &b, s);
+        let apart = |o: &StairPx| f.rect[2] <= o.rect[0] || o.rect[2] <= f.rect[0] || f.rect[3] <= o.rect[1] || o.rect[3] <= f.rect[1];
+        if stairs.iter().all(apart) {
+            stairs.push(f);
+        }
+    }
     let kn = kk(0.1 * s).max(5);
     let solid = open(&b, kn, kn);
     // walls drawn as double lines: fill them (a 1-D closing)
     let hollow = (solid.count() as f64) < 0.5 * b.count() as f64;
     let m = if hollow {
-        let g = kk(0.40 * s);
-        let b2 = b.or(&close(&b, g, 1)).or(&close(&b, 1, g));
-        open(&b2, kn, kn)
+        let fill = |g: usize| open(&b.or(&close(&b, g, 1)).or(&close(&b, 1, g)), kn, kn);
+        let m = fill(kk(0.40 * s));
+        // now that the walls' own thickness shows, fill no wider than that: the pocket between a door's leaf and its arc
+        // is no wall
+        let g = 1.3 * wall_thickness(&m) + 2.0;
+        if g < 0.40 * s { fill(kk(g)) } else { m }
     } else {
         solid
     };
-    let (lb_h, cc_h, ord_h) = bands(&m, s);
+    let shortest = kk((1.25 * wall_thickness(&m)).clamp(0.27 * s, 0.6 * s));
+    let (lb_h, cc_h, ord_h) = bands(&m, s, shortest);
     let mt = m.transposed();
-    let (lb_vt, cc_vt, ord_vt) = bands(&mt, s);
+    let (lb_vt, cc_vt, ord_vt) = bands(&mt, s, shortest);
     let lb_v = transpose_u32(&lb_vt, h, w); // back in the picture's frame
     let lb_ht = transpose_u32(&lb_h, w, h);
     // centre across, for the perpendicular walls
     let across = |cc: &HashMap<u32, Band>| -> HashMap<u32, Band> { cc.iter().map(|(k, v)| (*k, (v.0, 0.0, 0.0, 0.0))).collect() };
     let (acc_h, acc_v) = (across(&cc_h), across(&cc_vt));
-    let ph = axis_pass(&m, &lb_h, &lb_v, &cc_h, &ord_h, &acc_v, s);
-    let pv = axis_pass(&mt, &lb_vt, &lb_ht, &cc_vt, &ord_vt, &acc_h, s);
+    let mut ph = axis_pass(&m, &lb_h, &lb_v, &cc_h, &ord_h, &acc_v, s);
+    let mut pv = axis_pass(&mt, &lb_vt, &lb_ht, &cc_vt, &ord_vt, &acc_h, s);
+    if hollow {
+        let mut ts: Vec<f64> = ph.walls.iter().chain(&pv.walls).filter(|w| w.1 - w.0 >= s).map(|w| w.3).collect();
+        let usual = if ts.is_empty() { 0.0 } else { median(&mut ts) };
+        drop_mostly_gap(&mut ph, &m, usual);
+        drop_mostly_gap(&mut pv, &mt, usual);
+    }
     let mut walls: Vec<Wall> = ph.walls.iter().map(|(a, b, c, t)| Wall { x0: *a, y0: *c, x1: *b, y1: *c, t: *t, horiz: true }).collect();
     walls.extend(pv.walls.iter().map(|(a, b, c, t)| Wall { x0: *c, y0: *a, x1: *c, y1: *b, t: *t, horiz: false }));
     let mut ts: Vec<f64> = walls.iter().map(|w| w.t).collect();
@@ -914,7 +1125,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
         let tp = (0.2 * s) as i64;
         let (ia, ib) = ((a + 3.0) as i64, (bb - 3.0) as i64);
         // ink inside the gap (window glass lines), away from the jambs
-        let mut win = 0.0f64;
+        let mut lines: Vec<(i64, i64)> = Vec::new();
         let lo_off = (-tp).div_euclid(2) - 2;
         for off in lo_off..(tp / 2 + 3) {
             let (mut n, mut hit) = (0usize, 0usize);
@@ -925,10 +1136,16 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
                     hit += v as usize;
                 }
             }
-            if n > 0 {
-                win = win.max(hit as f64 / n as f64);
+            if n > 0 && hit as f64 >= 0.6 * n as f64 {
+                match lines.last_mut() {
+                    Some(l) if l.1 == off - 1 => l.1 = off,
+                    _ => lines.push((off, off)),
+                }
             }
         }
+        // glass is a line down the middle, or more than one; a single line along an edge is something beside the wall (the
+        // outline of a stair behind the gap)
+        let glass = lines.len() > 1 || lines.iter().any(|l| (l.0 + l.1).abs() <= tp / 2);
         // a swing arc: ink beside the gap, outside the wall mask
         let r = (wd * s) as i64 + 4;
         let (mut best, mut side) = (0usize, 0i32);
@@ -947,7 +1164,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
             }
         }
         let arc = best as f64 >= 1.2 * wd * s;
-        let kind = if win >= 0.6 { "window" } else if arc { "door" } else { "opening" };
+        let kind = if glass { "window" } else if arc { "door" } else { "opening" };
         (kind, wd, if kind == "door" { side } else { 0 })
     };
     let mut ops: Vec<Opening> = Vec::new();
@@ -960,7 +1177,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
         ops.push(Opening { kind, x: *x as f64, y: (a + bb) / 2.0, width: wd * s, horiz: false, swing });
     }
     // hollow-style windows: ink along the centreline of a wall whose centreline is otherwise empty
-    for wl in &walls {
+    for wl in walls.iter().filter(|_| hollow) {
         let (c, lo, hi) = if wl.horiz {
             let (lo, hi) = (wl.x0.min(wl.x1) as i64, wl.x0.max(wl.x1) as i64);
             (round_even(wl.y0), lo, hi)
@@ -973,7 +1190,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
             continue;
         }
         let prof: Vec<bool> = (lo2..hi2).map(|i| (c - 1..=c + 1).any(|j| if wl.horiz { ink_raw(&b, i, j) } else { ink_raw(&b, j, i) })).collect();
-        if prof.iter().filter(|v| **v).count() as f64 / prof.len().max(1) as f64 > 0.5 {
+        if prof.iter().filter(|v| **v).count() as f64 / prof.len().max(1) as f64 > 0.9 {
             continue; // a solid wall: its centreline is dark, there are no hollow windows to find
         }
         let mut i = 0;

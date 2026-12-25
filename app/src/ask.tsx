@@ -3,7 +3,7 @@ import { useLocale } from "./locale";
 // app's web view, so anything that needs a name or a label asks here.
 
 import { useEffect, useRef, useState } from "react";
-import { Sheet } from "./sheet";
+import { Sheet, SheetFoot } from "./sheet";
 
 interface Ask {
   titleId?: string;
@@ -119,19 +119,19 @@ export function AskHost() {
           if (e.key === "Escape") finish(null);
         }}
       />}
-      <div className="row gap">
-        <button className="btn small" onClick={() => finish(text)}>
-          {a.confirm === undefined || a.confirm === "OK" ? t("dialog.ok") : a.confirm}
+      <SheetFoot>
+        <button className="btn ghost" onClick={() => finish(null)}>
+          {t("dialog.cancel")}
         </button>
         {a.also && (
-          <button className="btn small" onClick={() => finish(ALSO)}>
+          <button className="btn ghost" onClick={() => finish(ALSO)}>
             {a.also}
           </button>
         )}
-        <button className="btn small ghost" onClick={() => finish(null)}>
-          {t("dialog.cancel")}
+        <button className="btn primary" onClick={() => finish(text)}>
+          {a.confirm === undefined || a.confirm === "OK" ? t("dialog.ok") : a.confirm}
         </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

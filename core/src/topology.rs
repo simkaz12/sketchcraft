@@ -12,6 +12,9 @@ use glam::DVec3;
 use std::collections::{BTreeSet, HashMap};
 
 const ON_EDGE: f64 = 1e-6;
+/// Most places with more than one way on that a loop a new line closes may have, and the most corners in all.
+const MAX_LOOP_CHOICES: usize = 14;
+const MAX_LOOP_CORNERS: usize = 4096;
 
 pub struct LineResult {
     pub edges: Vec<Id>,
@@ -219,6 +222,54 @@ impl Model {
         (fid, other)
     }
 
+    /// The flat loops that go on from the end of `path` back to `a` (see `close_loops`). `path` and `seen` are left as they were.
+    #[allow(clippy::too_many_arguments)]
+    fn loops_from(&self, adj: &HashMap<Id, Vec<Id>>, a: Id, path: &mut Vec<Id>, choices: usize, seen: &mut BTreeSet<Id>, out: &mut Vec<Vec<Id>>, budget: &mut usize) {
+        let from = path.len();
+        // along a chain there is one way on: walked here, not by calling again, so a long curve can't run out of stack
+        let ways = loop {
+            if *budget == 0 || path.len() > MAX_LOOP_CORNERS || out.len() > 64 {
+                break None;
+            }
+            crate::deadline::poll();
+            *budget -= 1;
+            let cur = path[path.len() - 1];
+            let next = adj.get(&cur).map_or(&[][..], |v| v.as_slice());
+            if path.len() >= 2 && next.contains(&a) {
+                out.push(std::iter::once(a).chain(path.iter().copied()).collect());
+            }
+            let ways: Vec<Id> = next.iter().copied().filter(|v| !seen.contains(v)).collect();
+            match (ways.as_slice(), next.len()) {
+                (&[only], 2) => {
+                    seen.insert(only);
+                    path.push(only);
+                }
+                // (flat is checked where the chain ends, not at each of its corners: a long curve would take the square of its length)
+                _ => break self.flat_so_far(a, path).then_some(ways),
+            }
+        };
+        if choices < MAX_LOOP_CHOICES {
+            for nx in ways.unwrap_or_default() {
+                // stay on one plane once three points fix it
+                path.push(nx);
+                if self.flat_so_far(a, path) {
+                    seen.insert(nx);
+                    self.loops_from(adj, a, path, choices + 1, seen, out, budget);
+                    seen.remove(&nx);
+                }
+                path.pop();
+            }
+        }
+        for v in path.drain(from..) {
+            seen.remove(&v);
+        }
+    }
+
+    /// Is the way from `a` along `path` flat?
+    fn flat_so_far(&self, a: Id, path: &[Id]) -> bool {
+        planar(&std::iter::once(a).chain(path.iter().copied()).map(|v| self.p(v)).collect::<Vec<_>>())
+    }
+
     /// Faces for the smallest flat loops through the new edge a-b: one on each
     /// side when the line divides a region.
     fn close_loops(&mut self, a: Id, b: Id) -> Vec<Id> {
@@ -229,51 +280,13 @@ impl Model {
             adj.entry(e.a).or_default().push(e.b);
             adj.entry(e.b).or_default().push(e.a);
         }
-        // simple paths b -> a, not using a-b directly, up to 14 edges
+        // Simple paths b -> a, not using a-b directly, with up to 14 places to choose a way. The corners between two edges
+        // of a chain (a curve, an arc) leave no choice, so a chain counts as one step however many pieces it has.
         let mut cycles: Vec<Vec<Id>> = Vec::new();
         let mut path = vec![b];
         let mut seen: BTreeSet<Id> = [a, b].into_iter().collect();
-        fn dfs(
-            m: &Model,
-            adj: &HashMap<Id, Vec<Id>>,
-            a: Id,
-            path: &mut Vec<Id>,
-            seen: &mut BTreeSet<Id>,
-            out: &mut Vec<Vec<Id>>,
-            budget: &mut usize,
-        ) {
-            if *budget == 0 || path.len() > 14 || out.len() > 64 {
-                return;
-            }
-            crate::deadline::poll();
-            *budget -= 1;
-            let cur = *path.last().unwrap();
-            for &nx in adj.get(&cur).map(|v| v.as_slice()).unwrap_or(&[]) {
-                if nx == a && path.len() >= 2 {
-                    let mut cyc = vec![a];
-                    cyc.extend(path.iter().copied());
-                    out.push(cyc);
-                    continue;
-                }
-                if seen.contains(&nx) {
-                    continue;
-                }
-                // stay on one plane once three points fix it
-                let mut pts = vec![m.p(a)];
-                pts.extend(path.iter().map(|v| m.p(*v)));
-                pts.push(m.p(nx));
-                if !planar(&pts) {
-                    continue;
-                }
-                seen.insert(nx);
-                path.push(nx);
-                dfs(m, adj, a, path, seen, out, budget);
-                path.pop();
-                seen.remove(&nx);
-            }
-        }
         let mut budget = 20_000;
-        dfs(self, &adj, a, &mut path, &mut seen, &mut cycles, &mut budget);
+        self.loops_from(&adj, a, &mut path, 0, &mut seen, &mut cycles, &mut budget);
 
         // valid: flat, not already a face, no shortcut edge inside (keeps it minimal)
         let mut cands: Vec<(f64, Vec<Id>)> = cycles

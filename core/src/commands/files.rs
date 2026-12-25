@@ -4,7 +4,7 @@
 use super::*;
 
 fn layout_result(r: crate::sketchup_layout::LayoutResult, group: Option<Id>) -> Value {
-    json!({"group": group, "pages": r.pages, "page_names": r.page_names, "layers": r.layers, "faces": r.faces, "edges": r.edges, "labels": r.labels, "dimensions": r.dimensions, "images": r.images, "fills": r.fills, "skipped": r.skipped, "units": r.units, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
+    json!({"group": group, "pages": r.pages, "page_names": r.page_names, "layers": r.layers, "faces": r.faces, "edges": r.edges, "labels": r.labels, "dimensions": r.dimensions, "images": r.images, "fills": r.fills, "skipped": r.skipped, "unsupported": r.unsupported, "units": r.units, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
 }
 
 impl Engine {
@@ -25,7 +25,7 @@ impl Engine {
                 base64::engine::general_purpose::STANDARD.decode(b64.trim())?
             }
             (None, Some(p)) => {
-                let len = std::fs::metadata(p)?.len();
+                let len = crate::safety::regular_len(std::path::Path::new(p))?;
                 if len > crate::sketchup_layout::MAX_LAYOUT_BYTES {
                     bail!(
                         "{p} is {} MB; SketchCraft imports LayOut files up to {} MB",
@@ -33,7 +33,7 @@ impl Engine {
                         crate::sketchup_layout::MAX_LAYOUT_BYTES >> 20
                     );
                 }
-                std::fs::read(p)?
+                crate::safety::read_regular(std::path::Path::new(p), crate::sketchup_layout::MAX_LAYOUT_BYTES)?
             }
             _ => bail!("import_layout needs a path or data"),
         };
@@ -82,7 +82,7 @@ impl Engine {
             self.model = opened;
             self.oversize = self.model.over_limits();
             self.read_only = None;
-            self.ctx = None;
+            self.close_all();
             self.batch = None;
             self.names.clear();
             return Ok(layout_result(r, None));
@@ -135,7 +135,7 @@ impl Engine {
                 // the whole file is read into memory (a model takes several times its file size once opened): look at the size first
                 let len = match &data {
                     Some(d) => d.len() as u64,
-                    None => std::fs::metadata(&path)?.len(),
+                    None => crate::safety::regular_len(std::path::Path::new(&path))?,
                 };
                 if len > MAX_OPEN_BYTES {
                     bail!("{path} is {} MB; SketchCraft opens models up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
@@ -148,7 +148,7 @@ impl Engine {
                 let (text, stamp) = match data {
                     Some(d) => (d, None),
                     None => {
-                        let (bytes, stamp) = crate::safety::read_versioned(std::path::Path::new(&path))?;
+                        let (bytes, stamp) = crate::safety::read_versioned(std::path::Path::new(&path), if self.untrusted { MAX_OPEN_BYTES_UNTRUSTED } else { MAX_OPEN_BYTES })?;
                         let text = String::from_utf8(bytes).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))?;
                         (text, stamp)
                     }
@@ -185,7 +185,7 @@ impl Engine {
                 // that opens the file must not draw into someone else's open group (and tie its work to that group's undo)
                 self.model.active_group = None;
                 self.batch = None;
-                self.ctx = None;
+                self.close_all();
                 self.names.clear();
                 let mut v = json!({"path": if from_data { None } else { Some(&path) }, "faces": self.model.faces.len(), "read_only": self.read_only.as_ref().map(|r| r.reasons.clone()), "stamp": stamp.map(|s| s.to_token())});
                 if !sheets_clamped.is_empty() {
@@ -219,7 +219,7 @@ impl Engine {
             Command::ImportDxf { path, text, units, at, name } => {
                 let text = match (text, &path) {
                     (Some(t), _) => t,
-                    (None, Some(p)) => String::from_utf8_lossy(&std::fs::read(p)?).into_owned(),
+                    (None, Some(p)) => String::from_utf8_lossy(&crate::safety::read_regular_whole(std::path::Path::new(p))?).into_owned(),
                     _ => bail!("import_dxf needs a path or text"),
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "DXF drawing".into());
@@ -231,7 +231,7 @@ impl Engine {
                 let tmp = scratch.path().to_path_buf();
                 let dxf = crate::dwg::to_dxf(std::path::Path::new(&path), &tmp);
                 let r = dxf.and_then(|d| {
-                    let text = String::from_utf8_lossy(&std::fs::read(&d)?).into_owned();
+                    let text = String::from_utf8_lossy(&crate::safety::read_regular_whole(&d)?).into_owned();
                     let label = std::path::Path::new(&path).file_stem().map(|s| tidy_name(&s.to_string_lossy())).unwrap_or_else(|| "DWG drawing".into());
                     crate::dxf::import(m, &text, &label, units.as_deref(), v3(at))
                 });
@@ -289,11 +289,11 @@ impl Engine {
                     (Some(t), _) => t,
                     (None, Some(p)) => {
                         // the file is read whole, and a model takes several times its size once imported
-                        let len = std::fs::metadata(p)?.len();
+                        let len = crate::safety::regular_len(std::path::Path::new(p))?;
                         if len > MAX_OBJ_BYTES {
                             bail!("{p} is {} MB; SketchCraft imports OBJ files up to {} MB", len >> 20, MAX_OBJ_BYTES >> 20);
                         }
-                        std::fs::read_to_string(p)?
+                        crate::safety::read_regular_string(std::path::Path::new(p), MAX_OBJ_BYTES)?
                     }
                     _ => bail!("import_obj needs a path or text"),
                 };
@@ -325,14 +325,14 @@ impl Engine {
                     (Some(b64), _) => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
                     (None, Some(p)) => {
                         // the file is read whole and a model takes several times its size once imported
-                        let len = std::fs::metadata(p)?.len();
+                        let len = crate::safety::regular_len(std::path::Path::new(p))?;
                         if len > MAX_OPEN_BYTES {
                             bail!("{p} is {} MB; SketchCraft imports SketchUp files up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
                         }
                         if self.untrusted && len > MAX_OPEN_BYTES_UNTRUSTED {
                             bail!("{p} is {} MB; an agent or a plugin can import SketchUp files up to {} MB (the person can import larger ones)", len >> 20, MAX_OPEN_BYTES_UNTRUSTED >> 20);
                         }
-                        std::fs::read(p)?
+                        crate::safety::read_regular(std::path::Path::new(p), if self.untrusted { MAX_OPEN_BYTES_UNTRUSTED } else { MAX_OPEN_BYTES })?
                     }
                     _ => bail!("import_skp needs a path or data"),
                 };
@@ -395,11 +395,11 @@ impl Engine {
                     }
                     (None, Some(p)) => {
                         // read whole, and a model takes several times its size once it is in memory
-                        let len = std::fs::metadata(p)?.len();
+                        let len = crate::safety::regular_len(std::path::Path::new(p))?;
                         if len > MAX_OPEN_BYTES {
                             bail!("{p} is {} MB; SketchCraft imports models up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
                         }
-                        std::fs::read_to_string(p)?
+                        crate::safety::read_regular_string(std::path::Path::new(p), MAX_OPEN_BYTES)?
                     }
                     _ => bail!("import_sketchcraft needs a path or data"),
                 };
@@ -423,7 +423,7 @@ impl Engine {
                     "in" => 0.0254,
                     u => bail!("units must be m, cm, mm, ft or in (not {u})"),
                 };
-                let bytes = anyhow::Context::with_context(std::fs::read(&path), || format!("can't read {path}"))?;
+                let bytes = crate::safety::read_regular_whole(std::path::Path::new(&path)).map_err(|e| anyhow::anyhow!("can't read {path}: {e}"))?;
                 let (c, shift) = crate::cloud::read(&path, &bytes, scale, max_points.clamp(1, 50_000_000))?;
                 let id = m.new_id();
                 let (count, colored) = (c.len(), !c.colors.is_empty());
@@ -458,15 +458,12 @@ impl Engine {
             }
             Command::ImportGltf { path, data, at, name } => {
                 use base64::Engine as _;
-                use std::io::Read;
                 const MAX: u64 = 256 << 20;
                 let bytes = match (data, &path) {
                     (Some(b64), _) if b64.len() as u64 <= MAX / 3 * 4 + 4 => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
                     (Some(_), _) => bail!("glTF file exceeds 256 MB"),
                     (None, Some(p)) => {
-                        let mut bytes = Vec::new();
-                        std::fs::File::open(p)?.take(MAX + 1).read_to_end(&mut bytes)?;
-                        bytes
+                        crate::safety::read_regular(std::path::Path::new(p), MAX)?
                     }
                     _ => bail!("import_gltf needs a path or data"),
                 };
@@ -478,7 +475,7 @@ impl Engine {
                 use base64::Engine as _;
                 let bytes = match (data, &path) {
                     (Some(b64), _) => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
-                    (None, Some(p)) => std::fs::read(p)?,
+                    (None, Some(p)) => crate::safety::read_regular_whole(std::path::Path::new(p))?,
                     _ => bail!("import_fbx needs a path or data"),
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "FBX model".into());
@@ -593,11 +590,11 @@ fn mesh_file_bytes(cmd: &str, what: &str, data: Option<String>, path: &Option<St
             (Some(b64), _) if b64.len() as u64 > MAX_OBJ_BYTES / 3 * 4 + 4 => bail!("{what} file exceeds {} MB", MAX_OBJ_BYTES >> 20),
             (Some(b64), _) => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
             (None, Some(p)) => {
-                let len = std::fs::metadata(p)?.len();
+                let len = crate::safety::regular_len(std::path::Path::new(p))?;
                 if len > MAX_OBJ_BYTES {
                     bail!("{p} is {} MB; SketchCraft imports {what} files up to {} MB", len >> 20, MAX_OBJ_BYTES >> 20);
                 }
-                std::fs::read(p)?
+                crate::safety::read_regular(std::path::Path::new(p), MAX_OBJ_BYTES)?
             }
             _ => bail!("{cmd} needs a path or data"),
         })

@@ -11,6 +11,31 @@
   gap: 2px;
 }
 
+/* nothing to restore: said in the middle, not as a stray line */
+.restore-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 34px 24px 40px;
+  text-align: center;
+
+  svg {
+    width: 34px;
+    height: 34px;
+    color: var(--accent);
+  }
+
+  p {
+    max-width: 46ch;
+    margin: 0;
+    line-height: 1.5;
+
+    &::first-letter {
+      text-transform: uppercase;
+    }
+  }
+}
+
 .restore-row {
   display: grid;
   grid-template-columns: 150px 1fr 70px auto;

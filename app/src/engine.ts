@@ -289,8 +289,14 @@ export interface Scene {
   /** when editing a component: its faces' triangles (world space) and ids */
   editPositions: Float32Array;
   editTriFace: Uint32Array;
-  /** instance transform used to show the component being edited (column-major) */
+  /** where the placement opened for editing is in the model (column-major) */
   editTransform: number[];
+  inside?: { groups: GroupInfo[]; instances: InstanceInfo[]; activeGroup: number | null } | null;
+  editPath?: { id: number; name: string }[];
+  insidePositions?: Float32Array;
+  insideTriOwner?: Uint32Array;
+  insideEdges?: Float32Array;
+  insideEdgeIds?: Uint32Array;
   tags: Record<string, boolean>;
   /** a color per tag (Color by tag) */
   tagColors: Record<string, [number, number, number]>;

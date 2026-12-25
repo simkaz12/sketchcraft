@@ -60,7 +60,8 @@ pub struct Edge {
     /// a UV seam: unwrapping cuts the surface along it (see docs/dev/uv-editor.md)
     #[serde(default, skip_serializing_if = "is_false")]
     pub seam: bool,
-    /// the curve was drawn through this edge's `a` end (1), its `b` end (2) or both: the points it is edited by (curveedit.rs)
+    /// the curve was drawn through this edge's `a` end (1), its `b` end (2) or both: the points it is edited by (curveedit.rs);
+    /// and it has a sharp corner there (4 and 8, #939)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub knots: u8,
 }
@@ -1735,7 +1736,7 @@ impl Model {
 
     /// The faces of `result` (polygons on `parent`'s plane, from a boolean in the 2D basis of that plane), made of
     /// vertices already there where they land on one of `parent`'s or `near`, else new ones. They take `parent`'s
-    /// material and group; nothing is inserted yet.
+    /// material, picture placement and group; nothing is inserted yet.
     fn pieces_of(&mut self, parent: &Face, result: &geo::MultiPolygon<f64>, near: &[Id], look: &mut Lookup) -> Result<Vec<Face>> {
         let fp = self.pts(&parent.outer);
         let n = geom::newell(&fp);
@@ -1838,7 +1839,7 @@ impl Model {
                 continue;
             }
             for (outer, holes) in self.part_where_touching(outer, holes, u, v) {
-                pieces.push(Face { outer, holes, material: parent.material.clone(), back_material: parent.back_material.clone(), group: parent.group, ..Default::default() });
+                pieces.push(Face { outer, holes, material: parent.material.clone(), back_material: parent.back_material.clone(), group: parent.group, tex: parent.tex.clone(), ..Default::default() });
             }
         }
         Ok(pieces)
@@ -2150,6 +2151,7 @@ impl Model {
             }
         }
         let using = |a: Id, b: Id| -> &[Id] { users.get(&(a.min(b), a.max(b))).map_or(&[], |v| v.as_slice()) };
+        let mut rest = false;
         // Sides already standing on this face -> just slide it.
         let slide = loops.iter().all(|l| {
             pairs(l).all(|(a, b)| {
@@ -2160,10 +2162,20 @@ impl Model {
         self.check_deadline()?;
         if slide {
             let verts: BTreeSet<Id> = loops.iter().flatten().copied().collect();
-            for v in verts {
-                self.vertices.get_mut(&v).unwrap().p += dir;
+            let sides: BTreeSet<Id> = loops.iter().flat_map(|l| pairs(l)).flat_map(|(a, b)| using(a, b).iter().copied()).filter(|g| *g != fid).collect();
+            match self.recess_end(&f, fid, d, &sides) {
+                None => {
+                    verts.iter().for_each(|v| self.vertices.get_mut(v).unwrap().p += dir);
+                    return Ok(vec![fid]);
+                }
+                Some((depth, true)) => {
+                    let dir = n * -depth;
+                    verts.iter().for_each(|v| self.vertices.get_mut(v).unwrap().p += dir);
+                    return self.open_through(&f, std::iter::once(fid).chain(sides).collect(), dir);
+                }
+                // (a door: the floor it stands on is cut too, so the rest of the way is a cut of its own)
+                Some((_, false)) => rest = true,
             }
-            return Ok(vec![fid]);
         }
 
         // Is this face filling a hole in a bigger face (window on a wall)?
@@ -2174,7 +2186,8 @@ impl Model {
             .map(|(&id, _)| id);
         // Part of a bigger flat surface (a window in a wall, or a door cut from
         // its edge)? Then pushing carves into the solid and the base disappears.
-        let embedded = parent.is_some()
+        let embedded = rest
+            || parent.is_some()
             || loops.iter().any(|l| {
                 pairs(l).any(|(a, b)| using(a, b).iter().any(|&g| g != fid && self.normal(g).dot(n) > 1.0 - 1e-9))
             });
@@ -2239,34 +2252,63 @@ impl Model {
         // at the foot of a wall) lies back to back on the outside face there, and a side around a hole that was
         // already through lies on that hole's own wall.
         if carving {
-            if let Some(kept) = self.punch_through(top_id)? {
-                out[0] = kept;
-            }
-            for i in 1..out.len() {
-                self.check_deadline()?;
-                if self.faces.contains_key(&out[i]) {
-                    self.punch_through(out[i])?;
-                }
-            }
-            // what is left of them, where it lies only partly on a face across (a cut beside another cut)
-            for i in 0..out.len() {
-                self.check_deadline()?;
-                if self.faces.contains_key(&out[i]) {
-                    self.cancel_overlaps(out[i])?;
-                }
-            }
-            // where cuts meet, a corner of one face can sit in the middle of a neighbour's edge: put it into that edge
-            let around: Vec<DVec3> = f.outer.iter().map(|v| self.p(*v)).flat_map(|p| [p, p + dir]).collect();
-            self.mend_t_junctions(&around, f.group)?;
-            let mut left: Vec<Id> = out.iter().copied().filter(|id| self.faces.contains_key(id)).collect();
-            // the first is the face the reply names: the pushed one if it's still there, else what took its place
-            if self.faces.contains_key(&out[0]) || left.is_empty() {
-                left.retain(|id| *id != out[0]);
-                left.insert(0, out[0]);
-            }
-            out = left;
+            out = self.open_through(&f, out, dir)?;
         }
         Ok(out)
+    }
+
+    /// Is `fid` (`f`) the bottom of a recess that a push by `d` takes to the far side of the solid, or past it? How far that
+    /// is, and whether the solid is all around the recess (a window; a door is open at its foot). A face pushed there in one
+    /// go opens a hole, so one pushed there in two does too: on a phone it usually takes more than one. `sides`: the faces
+    /// that stand on it.
+    fn recess_end(&self, f: &Face, fid: Id, d: f64, sides: &BTreeSet<Id>) -> Option<(f64, bool)> {
+        if d >= 0.0 {
+            return None;
+        }
+        let n = self.normal(fid);
+        // the walls of a recess face in over its bottom
+        let walls: Vec<bool> = pairs(&f.outer)
+            .map(|(a, b)| {
+                let inward = n.cross(self.p(b) - self.p(a)).normalize_or_zero();
+                sides.iter().any(|g| self.faces[g].uses_edge(a, b) && self.normal(*g).dot(inward) > 0.5)
+            })
+            .collect();
+        if !walls.contains(&true) {
+            return None;
+        }
+        let (_, depth) = self.far_face(fid)?;
+        (-d > depth - 1e-3).then(|| (depth, !walls.contains(&false)))
+    }
+
+    /// `out` is the bottom of a recess and then its sides, just pushed by `dir` from where `f` was. What of them lies back to
+    /// back on another face of the solid goes, with that face's share. Returns what is left, the face to name first.
+    fn open_through(&mut self, f: &Face, mut out: Vec<Id>, dir: DVec3) -> Result<Vec<Id>> {
+        if let Some(kept) = self.punch_through(out[0])? {
+            out[0] = kept;
+        }
+        for i in 1..out.len() {
+            self.check_deadline()?;
+            if self.faces.contains_key(&out[i]) {
+                self.punch_through(out[i])?;
+            }
+        }
+        // what is left of them, where it lies only partly on a face across (a cut beside another cut)
+        for i in 0..out.len() {
+            self.check_deadline()?;
+            if self.faces.contains_key(&out[i]) {
+                self.cancel_overlaps(out[i])?;
+            }
+        }
+        // where cuts meet, a corner of one face can sit in the middle of a neighbour's edge: put it into that edge
+        let around: Vec<DVec3> = f.outer.iter().map(|v| self.p(*v)).flat_map(|p| [p, p + dir]).collect();
+        self.mend_t_junctions(&around, f.group)?;
+        let mut left: Vec<Id> = out.iter().copied().filter(|id| self.faces.contains_key(id)).collect();
+        // the first is the face the reply names: the pushed one if it's still there, else what took its place
+        if self.faces.contains_key(&out[0]) || left.is_empty() {
+            left.retain(|id| *id != out[0]);
+            left.insert(0, out[0]);
+        }
+        Ok(left)
     }
 
     /// Vertices of `group` inside the box around `pts` that lie in the middle of a face's edge there become corners of
@@ -2745,6 +2787,10 @@ impl Model {
             }
         }
         Ok(out)
+    }
+
+    pub(crate) fn has_own(&self, id: Id) -> bool {
+        self.groups.contains_key(&id) || self.instances.contains_key(&id) || self.faces.contains_key(&id) || self.edges.contains_key(&id)
     }
 
     /// Refuse to change something locked (or inside a locked group).

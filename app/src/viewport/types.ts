@@ -149,6 +149,9 @@ export interface ViewportApi {
   setSun: (s: [number, number] | null) => void;
   /** render one frame at this size, as a JPEG data URL */
   captureFrame: (w: number, h: number, caption?: string) => string;
+  /** a picture for a window: the picked things (the whole model for null), filling the frame, seen from where the camera is.
+   *  The camera itself stays put. null before the first scene is drawn. */
+  pictureOf: (sel: Sel | null, w: number, h: number) => string | null;
   nextView: () => void;
   /** SubD mode on a subdivision object (false when it isn't one) */
   editCage: (id: number) => boolean;

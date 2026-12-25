@@ -98,41 +98,309 @@
     }
   }
 }
-/* keyboard shortcuts sheet */
+/* ---------- every dialog's frame (sheet.tsx) ---------- */
 
 .sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;
   @include grid-center;
-  background: rgba(20, 22, 32, 0.32);
+  background: color-mix(in srgb, var(--accent) 16%, rgba(16, 15, 26, 0.46));
 }
 
-/* the ✕ in a dialog's corner: phones only (see _phone.scss), a computer closes with the backdrop, Escape or the Close button */
+/* the ✕ in a dialog's corner. It is drawn over the corner and stays there as the dialog scrolls, taking no height; the
+   first thing in the dialog (its title) leaves it room. */
 .sheet-x {
-  display: none;
-}
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+  margin: 0 -8px 0 0;
 
-.sheet {
-  width: var(--sheet-width, min(920px, calc(100vw - 32px)));
-  max-height: calc(100vh - 64px);
-  overflow: auto;
-  padding: 18px 20px 20px;
-  border-radius: 14px;
-  background: var(--panel, $white);
-  box-shadow: 0 20px 60px rgba(20, 22, 40, 0.25);
+  &-btn {
+    @include grid-center-box(34px);
+    border: 0;
+    border-radius: $radius-md;
+    background: var(--panel, $white);
+    font-size: 15px;
+    line-height: 1;
+    color: var(--muted);
+    cursor: pointer;
 
-  &-head {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    margin-bottom: 12px;
-
-    .btn {
-      margin-left: auto;
+    &:hover {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
     }
   }
 
+  + * {
+    padding-right: 40px;
+  }
+}
+
+.sheet {
+  --field-h: 34px;
+
+  width: var(--sheet-width, min(920px, calc(100vw - 32px)));
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  padding: 20px 22px 22px;
+  border-radius: calc(var(--radius) * 2.2);
+  background: var(--panel, $white);
+  box-shadow: 0 30px 80px rgba(16, 15, 26, 0.42);
+
+  &-head {
+    margin-bottom: 16px;
+
+    b {
+      display: block;
+      font-size: 25px;
+      font-weight: 700;
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+
+    .muted {
+      display: block;
+      max-width: 72ch;
+      margin-top: 5px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+  }
+
+  .field {
+    min-height: 40px;
+    margin-top: 0;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .field input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  input[type="range"] {
+    accent-color: var(--accent);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    flex: none;
+    margin: 0;
+    vertical-align: -3px;
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.sheet {
+  input[type="range"].wide {
+    display: block;
+    width: 100%;
+    margin: 6px 0 14px;
+  }
+
+  .seg.wide {
+    display: flex;
+    margin-bottom: 10px;
+
+    button {
+      flex: 1;
+    }
+  }
+
+  // a tick and its words outside a form row
+  label:not(.field, .row) > input[type="checkbox"]:first-child {
+    margin-right: 6px;
+  }
+
+  .field-unit {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+/* its actions, the main one last */
+.sheet-foot {
+  position: sticky;
+  bottom: -22px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 18px -22px -22px;
+  padding: 12px 22px 15px;
+  border-top: 1px solid var(--line);
+  background: var(--panel, $white);
+
+  .btn {
+    min-height: 38px;
+    padding: 0 15px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .foot-note {
+    flex: 1 1 160px;
+  }
+
+  :where(&) .btn.primary {
+    min-width: 132px;
+    justify-content: center;
+  }
+
+  .btn:disabled {
+    opacity: 0.5;
+  }
+}
+
+:where(.sheet-foot) .btn.primary:not(:disabled) {
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 66%, black);
+
+  &:active {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 66%, black);
+  }
+}
+
+/* picture first: what the dialog is about on one half, the choices beside it */
+.sheet.staged {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  width: var(--sheet-width, min(820px, calc(100vw - 32px)));
+  height: min(520px, calc(100vh - 64px));
+  padding: 0;
+  overflow: hidden;
+}
+
+.sheet.staged {
+  position: relative;
+
+  > .sheet-x {
+    position: absolute;
+    top: 20px;
+    right: 22px;
+    height: auto;
+
+    + * {
+      padding-right: 0;
+    }
+  }
+}
+
+.sheet-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 22px 22px;
+
+  > * {
+    flex: none;
+  }
+
+  > .sheet-head {
+    padding-right: 40px;
+  }
+
+  > .sheet-foot {
+    margin-top: auto;
+  }
+
+  .sheet-foot .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  // beside one other action it takes most of the row; beside two, a row of its own
+  .sheet-foot .btn.primary {
+    flex: 99 1 55%;
+  }
+}
+
+/* Print check's findings */
+.print-lines {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 22px 1fr;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line);
+    line-height: 1.4;
+  }
+
+  .mark {
+    font-weight: 800;
+  }
+}
+
+.print-lines .good .mark,
+.hero-tags .good { color: #1f7a4d; }
+
+.print-lines .warn .mark,
+.hero-tags .warn { color: #8a5a00; }
+
+.print-lines .bad .mark,
+.hero-tags .bad { color: var(--danger); }
+
+[data-dark="1"] {
+  .print-lines .good .mark,
+  .hero-tags .good { color: #5fd39a; }
+
+  .print-lines .warn .mark,
+  .hero-tags .warn { color: #f2c230; }
+}
+
+.print-check .recheck {
+  align-self: flex-start;
+  margin: 6px 0 10px;
+}
+
+.sheet-hero {
+  position: relative;
+  min-height: 0;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .hero-tags {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    span {
+      padding: 6px 11px;
+      border-radius: $radius-md;
+      background: var(--panel, $white);
+      box-shadow: 0 2px 8px rgba(16, 15, 26, 0.2);
+      font-size: 13px;
+    }
+  }
+}
+
+.sheet {
   &-cols {
     columns: 3 240px;
     column-gap: 28px;
@@ -385,10 +653,51 @@
 }
 
 /* Settings (#519): one row per setting, the control at the right at a readable width */
-.settings-dialog {
-  max-height: min(86vh, 760px);
-  overflow-y: auto;
+.settings-cols {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 26px;
+}
 
+.settings-nav {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+
+  button {
+    padding: 8px 12px;
+    border: 0;
+    border-radius: $radius-md;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    color: var(--text);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--bg);
+    }
+
+    &[aria-current] {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font-weight: 650;
+    }
+  }
+}
+
+.settings-panes {
+  height: min(440px, calc(100vh - 260px));
+  overflow-y: auto;
+  padding-right: 10px;
+
+  section:first-child .section-title {
+    margin-top: 6px;
+  }
+}
+
+.settings-dialog {
   .section-title {
     margin-top: 16px;
   }
@@ -461,6 +770,13 @@
   }
 }
 
+// 3D mouse: the axes to flip, in columns
+.sm-axes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
 // Cut plan: the parts list and the stock form
 .cut-plan {
   .cut-fields,
@@ -490,6 +806,10 @@
     &.wide {
       flex: 1 1 280px;
     }
+  }
+  // the CNC tool's size is a short number, with its tick beside the box
+  .cut-cnc .cut-fields .field {
+    flex: 0 0 210px;
   }
   .cut-band-pick {
     .field {
@@ -539,7 +859,7 @@
       width: 136px;
     }
     th:nth-child(7) {
-      width: 64px;
+      width: 88px;
     }
     td select {
       width: 100%;

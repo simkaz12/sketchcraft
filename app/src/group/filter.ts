@@ -24,7 +24,7 @@ export const NON_MODEL: ReadonlySet<string> = new Set([
 /** Undo and Redo step the history, which is the host's alone (see `decide`). */
 const HISTORY = new Set(["undo", "redo"]);
 /** Commands that replace the model or bring a file into it: only the host has the file, so the host sends everyone the whole model after. */
-const REPLACES = /^(new|open|restore_backup|insert_file|add_location|import_[a-z0-9_]+)$/;
+const REPLACES = /^(new|open|restore_backup|insert_file|replace_component_file|add_location|import_[a-z0-9_]+)$/;
 /** Commands the engine counts as changing the model that really write a file on this machine (the person's alone): a guest's is refused like any file, with or without a path in it. */
 const WRITES_FILES = new Set(["anim_export"]);
 /** Commands that look only when asked to (a dry run, a preview, reading a plugin's data). */

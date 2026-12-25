@@ -73,6 +73,9 @@ pub struct ViewportSpec {
     /// pixels per paper mm of a perspective picture (None: as printed)
     #[serde(skip)]
     pub px_per_mm: Option<f64>,
+    /// a flat page of artwork: its fills and pictures too (`drafting::PAGE_ART`). Set from the saved viewport.
+    #[serde(skip)]
+    pub page_art: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -107,6 +110,9 @@ pub struct PageSpec {
     /// tables saved on the sheet, in stacking order (set when a saved sheet is exported)
     #[serde(skip)]
     pub tables: Vec<crate::draft::table::TableDraw>,
+    /// no border and no title block (`drafting::PLAIN_SHEET`)
+    #[serde(skip)]
+    pub plain: bool,
 }
 
 /// One paper text or text block, ready to draw: its first line's baseline starts at `at_mm` (paper mm from the top left).

@@ -125,8 +125,7 @@ Also in 0.3.14:
 ## Later: Phone and tablet
 
 SketchCraft already runs on Android: a signed APK for 64-bit phones and tablets ships with every release since 0.3.13,
-with the same engine and interface as on a computer, made for touch. It works best on a tablet. Still to come is a
-touch-first interface for phones, and iOS. It would use the same `.sketchcraft` files, work offline, and need no
+with the same engine as on a computer, and a phone has a screen made for a thumb. Still to come is iOS. It would use the same `.sketchcraft` files, work offline, and need no
 account; F-Droid is the next place to publish it.
 
 ## Always

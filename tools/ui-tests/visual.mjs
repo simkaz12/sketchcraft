@@ -172,6 +172,8 @@ const dialogs = [
     await p.getByRole('menuitem', { name: 'File', exact: true }).click();
     await p.getByRole('menuitem', { name: /^Plugins/ }).click();
     await p.getByRole('menuitem', { name: /Manage plugins/ }).click();
+    // the heading counts the plugins once the list is read; until then it is a longer text, and everything sits lower
+    await p.getByText(/^\d+ plugins/).first().waitFor({ timeout: 15000 }).catch(() => {});
   }],
   ['restore', async (p) => {
     // the list is the Backups folder next to the scratch model, and how many files it holds (and how big they are)

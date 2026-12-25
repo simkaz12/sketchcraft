@@ -149,7 +149,9 @@ export class PlaySession {
     rig.controls.enabled = true;
     rig.controls.update();
     const done = () => this.o.onEnd();
-    if (this.o.anim) void this.o.anim.show(null).then(done, done);
+    // after the pose still on its way, or that one lands last and the model stays posed
+    const a = this.o.anim;
+    if (a) void this.posing.then(() => a.show(null)).then(done, done);
     else done();
   }
 
@@ -372,6 +374,8 @@ export class PlaySession {
     this.inside = now_;
   }
 
+  /** the pose asked for last: settled once it is shown (never rejects) */
+  private posing: Promise<void> = Promise.resolve();
   private animate(now: number) {
     const a = this.o.anim;
     if (!a || this.clock.inflight || now - this.clock.lastShow < POSE_GAP_MS) return;
@@ -380,7 +384,10 @@ export class PlaySession {
     const t = lo + (((now - this.clock.t0) / 1000) % span);
     this.clock.inflight = true;
     this.clock.lastShow = now;
-    void a.show(t).finally(() => (this.clock.inflight = false));
+    this.posing = a.show(t).then(
+      () => void (this.clock.inflight = false),
+      () => void (this.clock.inflight = false),
+    );
   }
 
   private hud(force = false) {

@@ -1,9 +1,9 @@
 {
   "name": "Blueprint trace",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "requires": "0.3.17",
   "author": "SketchCraft",
-  "description": "Turn a floor-plan picture (a PNG or JPEG, a scan or an export) into a model: pick the picture, click two points a known distance apart to set the scale, see what was found (walls, doors, windows, stairs) before anything is built, then build the rooms and check them. Plain image analysis, one floor, straight walls: reliable on walls, weaker on doors and stairs in blurry scans. One Undo.",
+  "description": "Turn a floor-plan picture (a PNG or JPEG, a scan or an export) into a model: pick the picture, click two points a known distance apart to set the scale, see what was found (walls, doors, windows, stairs) before anything is built, then build the rooms and check them. Plain image analysis, one floor, straight walls: reliable on walls; check the doors, windows and stairs of a blurry scan. One Undo.",
   "commands": [
     {
       "id": "blueprint-trace",

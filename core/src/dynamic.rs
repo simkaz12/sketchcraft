@@ -25,7 +25,7 @@
 use crate::model::{Definition, Instance, Model};
 use anyhow::{anyhow, bail, Result};
 use glam::{DMat4, DVec3};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // ----- formulas -----------------------------------------------------------------
 
@@ -308,6 +308,19 @@ fn hex(s: &str) -> Option<[f32; 3]> {
     Some([((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0])
 }
 
+pub(crate) fn positioned(transform: DMat4, v: &BTreeMap<String, f64>) -> DMat4 {
+    let (scale0, rot0, t0) = transform.to_scale_rotation_translation();
+    let pos = DVec3::new(v.get("x").copied().unwrap_or(t0.x), v.get("y").copied().unwrap_or(t0.y), v.get("z").copied().unwrap_or(t0.z));
+    let turned = ["rotx", "roty", "rotz"].iter().any(|k| v.contains_key(*k));
+    let rot = if turned {
+        let d = |k: &str| v.get(k).copied().unwrap_or(0.0).to_radians();
+        glam::DQuat::from_euler(glam::EulerRot::ZYX, d("rotz"), d("roty"), d("rotx"))
+    } else {
+        rot0
+    };
+    DMat4::from_scale_rotation_translation(scale0, rot, pos)
+}
+
 /// Work out a placement's drawing: `size` is its component's own size.
 pub fn draw(root: &Model, inst: &Instance, def: Option<&Definition>, size: DVec3, parent: &BTreeMap<String, f64>) -> Draw {
     let attrs = attrs_of(inst, def);
@@ -326,16 +339,8 @@ pub fn draw(root: &Model, inst: &Instance, def: Option<&Definition>, size: DVec3
     v.entry("leny".into()).or_insert(size.y * s.y);
     v.entry("lenz".into()).or_insert(size.z * s.z);
     // position and turn, where the attributes say so
-    let (scale0, rot0, t0) = inst.transform.to_scale_rotation_translation();
-    let pos = DVec3::new(v.get("x").copied().unwrap_or(t0.x), v.get("y").copied().unwrap_or(t0.y), v.get("z").copied().unwrap_or(t0.z));
-    let turned = ["rotx", "roty", "rotz"].iter().any(|k| v.contains_key(*k));
-    let rot = if turned {
-        let d = |k: &str| v.get(k).copied().unwrap_or(0.0).to_radians();
-        glam::DQuat::from_euler(glam::EulerRot::ZYX, d("rotz"), d("roty"), d("rotx"))
-    } else {
-        rot0
-    };
-    let placed = DMat4::from_scale_rotation_translation(scale0, rot, pos);
+    let placed = positioned(inst.transform, &v);
+    let pos = placed.w_axis.truncate();
     for (k, x) in [("x", pos.x), ("y", pos.y), ("z", pos.z)] {
         v.entry(k.into()).or_insert(x);
     }
@@ -348,6 +353,41 @@ pub fn draw(root: &Model, inst: &Instance, def: Option<&Definition>, size: DVec3
     let color = attrs.get("material").and_then(|m| hex(m).or_else(|| root.find_material(m).map(|x| x.color)));
     let hidden = v.get("hidden").map_or(false, |h| *h != 0.0);
     Draw { placements, color, hidden, scope: v }
+}
+
+pub(crate) fn depends_on_parent(value: &str, attrs: &BTreeMap<String, String>) -> bool {
+    let mut visited = BTreeSet::new();
+    let mut pending = vec![value.to_ascii_lowercase()];
+
+    while let Some(formula) = pending.pop() {
+        if formula.contains("parent!") {
+            return true;
+        }
+
+        for name in formula.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '!'))) {
+            let Some(next) = attrs.get(name) else { continue };
+            if visited.insert(name.to_string()) {
+                pending.push(next.to_ascii_lowercase());
+            }
+        }
+    }
+
+    false
+}
+
+pub(crate) fn literal_length_axis(name: &str, value: &str) -> Option<usize> {
+    let axis = ["lenx", "leny", "lenz"].iter().position(|n| *n == name)?;
+    let number = value.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)?;
+    let read = eval(value, &|n| Err(anyhow!("no attribute {n}"))).ok()?;
+    (read == number).then_some(axis)
+}
+
+pub(crate) fn unscale_axis(inst: &mut Instance, axis: usize) {
+    let column = inst.transform.col_mut(axis);
+    let length = column.truncate().length();
+    if length > 1e-12 {
+        *column /= length;
+    }
 }
 
 /// One of a component's options (see the module notes).

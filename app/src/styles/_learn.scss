@@ -57,6 +57,10 @@
       justify-content: space-between;
       align-items: baseline;
       gap: 8px;
+
+      .small {
+        flex: none;
+      }
     }
 
     p,
@@ -88,11 +92,29 @@
   border-radius: calc(var(--radius) - 4px);
   box-shadow: inset 0 0 0 1px var(--line);
   line-height: 0;
+  background: var(--bg);
 
   img {
     width: 100%;
     height: auto;
   }
+}
+
+button.demo-frame {
+  display: block;
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+
+  img {
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+  }
+}
+
+.learn-go {
+  margin-top: auto;
+  padding-top: 4px;
 }
 
 .demo-big {

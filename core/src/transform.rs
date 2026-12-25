@@ -9,7 +9,85 @@ use crate::geom;
 use crate::model::{pairs, Face, Id, Model, WELD};
 use anyhow::{bail, Result};
 use glam::{DMat4, DQuat, DVec3};
+use serde::Deserialize;
 use std::collections::{BTreeSet, HashMap};
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Place {
+    pub axis: usize,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Size {
+    pub axis: Side,
+    pub size: f64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(untagged)]
+pub enum Side {
+    Axis(usize),
+    Named(Named),
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Named {
+    Longest,
+}
+
+const SAME: f64 = 1e-9;
+
+impl Place {
+    pub(crate) fn offset(&self, low: DVec3) -> Result<Option<DVec3>> {
+        if self.axis > 2 {
+            bail!("axis is 0, 1 or 2");
+        }
+
+        let step = self.value - low[self.axis];
+        if step.abs() <= SAME {
+            return Ok(None);
+        }
+
+        let mut by = DVec3::ZERO;
+        by[self.axis] = step;
+        Ok(Some(by))
+    }
+}
+
+impl Size {
+    pub(crate) fn factor(&self, size: DVec3) -> Result<Option<DVec3>> {
+        if self.size.is_nan() || self.size <= 0.0 {
+            bail!("a size has to be more than zero");
+        }
+
+        let current = match self.axis {
+            Side::Axis(k) if k > 2 => bail!("axis is 0, 1, 2 or \"longest\""),
+            Side::Axis(k) => size[k],
+            Side::Named(Named::Longest) => size.max_element(),
+        };
+        if current <= SAME {
+            match self.axis {
+                Side::Axis(k) => bail!("that's flat along {}: there is no size there to stretch", ["X", "Y", "Z"][k]),
+                Side::Named(Named::Longest) => bail!("that has no size to stretch"),
+            }
+        }
+        if (self.size - current).abs() <= SAME {
+            return Ok(None);
+        }
+
+        let ratio = self.size / current;
+        Ok(Some(match self.axis {
+            Side::Axis(k) => {
+                let mut factor = DVec3::ONE;
+                factor[k] = ratio;
+                factor
+            }
+            Side::Named(Named::Longest) => DVec3::splat(ratio),
+        }))
+    }
+}
 
 impl Model {
     /// Apply `t` to everything named in `ids`. Returns how many vertices and
@@ -111,6 +189,27 @@ impl Model {
         }
         let t = DMat4::from_translation(center) * DMat4::from_scale(factor) * DMat4::from_translation(-center);
         self.transform(ids, t)
+    }
+
+    pub fn scale_along_own_axes(&mut self, ids: &[Id], own: Option<(DMat4, DVec3, DVec3)>, center: Option<DVec3>, factor: DVec3) -> Result<usize> {
+        if factor.x.abs() < 1e-9 || factor.y.abs() < 1e-9 || factor.z.abs() < 1e-9 {
+            bail!("scale factor can't be zero");
+        }
+
+        let &[id] = ids else { bail!("scaling along its own axes takes one component") };
+        let Some(inst) = self.instances.get(&id) else { bail!("{id} is not a component placement") };
+        let Some((drawn, low, _)) = own else { bail!("{id} has no component") };
+
+        let stored = inst.transform;
+        let turned = DMat4::from_mat3(glam::DMat3::from_mat4(drawn));
+        if stored.determinant().abs() < 1e-12 || turned.determinant().abs() < 1e-12 {
+            bail!("{id} is flat: it has no axes of its own to scale along");
+        }
+
+        let scale = DMat4::from_scale(factor);
+        let from_center = center.unwrap_or_else(|| drawn.transform_point3(low)) - drawn.w_axis.truncate();
+        let shift = from_center - (turned * scale * turned.inverse()).transform_point3(from_center);
+        self.transform(ids, DMat4::from_translation(shift) * stored * scale * stored.inverse())
     }
 
     // Plan on the original plane before touching a vertex. A projection

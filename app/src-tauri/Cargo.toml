@@ -1,6 +1,6 @@
 [package]
 name = "sketchcraft-app"
-version = "0.3.24"
+version = "0.3.27"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/jasonsutter87/sketchcraft"
@@ -10,11 +10,6 @@ description = "SketchCraft desktop app"
 [lib]
 name = "sketchcraft_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
-
-[features]
-# The SketchCraft AI box's commands (ai_state, ai_chat, ai_apply, ai_log). Off by default: the box is not shipping, so a
-# release build does not answer them. Local test builds turn it on with `--features ai-box`.
-ai-box = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -6,6 +6,8 @@ use super::*;
 impl Engine {
     pub(super) fn run_shape(&mut self, cmd: Command) -> Result<Value> {
         let untrusted = self.untrusted;
+        let frame = crate::editing::PlacingFrame::of(&self.model, &self.open_path);
+        let placed_outside = crate::editing::placed_outside(&self.model, self.ctx);
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Weld { edges } => json!({"curve": m.weld(&edges)?}),
@@ -218,7 +220,7 @@ impl Engine {
                 let r = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.keep_closed(|m| m.round_corner(&edges, &faces, radius, segments, mode)))?;
                 r.to_json()
             }
-            Command::Deform(spec) => crate::deform::run(m, spec)?,
+            Command::Deform(spec) => crate::deform::run(m, spec, &placed_outside)?,
             Command::Divide { edge, count } => {
                 m.check_unlocked(&[edge])?;
                 json!({"points": m.divide(edge, count)?})
@@ -259,6 +261,11 @@ impl Engine {
                     (None, Some(n)) => crate::decimate::Target::Triangles(n),
                     _ => bail!("give ratio (0.05 keeps one triangle in twenty) or triangles, one of them"),
                 };
+                for component in m.decimate_definitions(&ids)? {
+                    if frame.holds_open(m, component) {
+                        bail!("that component is open or holds the one you're editing: close the component first, then simplify it");
+                    }
+                }
                 let report = m.decimate(&ids, target, dry_run)?;
                 let mut v = serde_json::to_value(&report)?;
                 v["dry_run"] = json!(dry_run);

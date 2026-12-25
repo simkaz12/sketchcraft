@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Icons, Logo } from "./icons";
 import { useLocale } from "./locale";
-import { Sheet } from "./sheet";
+import { Sheet, SheetFoot } from "./sheet";
 import { CLASSIC_STYLE, STYLE_PRESETS } from "./styledefaults";
 import { EXAMPLES, type ExampleData, STARTER_KEYS, TEMPLATES } from "./templates";
 import type { RecentFile } from "./recent";
@@ -84,6 +84,16 @@ export const STARTS: Start[] = [
   { id: "vis-ft", name: "Visualization", units: "ft", unitsLabel: "Feet and inches", about: "Daylight, shadows and pictures on faces, ready to render", styles: VISUAL, look: "daylight" },
 ];
 
+/** The countries that measure buildings in feet start there; everyone else starts in metres or millimetres. */
+export function startsInFeet(language: string | undefined = typeof navigator === "undefined" ? undefined : navigator.language): boolean {
+  return /-(US|LR|MM)\b/i.test(language ?? "");
+}
+
+/** One start per look: in the units picked, or (none picked) in the ones used where the person is. */
+export function startsFor(units: Units | "", feet = startsInFeet()): Start[] {
+  return STARTS.filter((s) => (s.units === "ft") === feet).map((s) => inUnits(s, units));
+}
+
 /** A small drawn preview of a start: its backdrop, the axes and a box in its look. */
 function StartArt({ look }: { look: Start["look"] }) {
   const sky = look === "sky" ? ["#cfe3f5", "#eef4f8"] : look === "daylight" ? ["#f4f8fc", "#ffffff"] : ["#eceef2", "#f6f7f9"];
@@ -144,7 +154,8 @@ export function Welcome({
   onCopy?: (c: BrowserCopy) => void;
   onForgetCopy?: () => void;
   onStart: (s: Start) => void;
-  onStarter: (lines: string[]) => void;
+  /** a template's name (what the question says) and its lines */
+  onStarter: (name: string, lines: string[]) => void;
   onExample: (name: string, data: ExampleData) => void;
   onOpen: () => void;
   onRecent: (path: string) => void;
@@ -162,41 +173,35 @@ export function Welcome({
       else localStorage.removeItem(START_UNITS_KEY);
     } catch {}
   };
+  // everything there is to open, the finished models first; the big picture shows the one pointed at
+  const starters = [
+    ...EXAMPLES.map((x) => ({ name: x.name, about: x.about, thumb: x.thumb, picture: x.picture, open: () => onExample(x.name, x.data) })),
+    ...TEMPLATES.map((x) => ({ name: x.name, about: x.about, thumb: x.thumb, picture: x.picture, open: () => onStarter(x.name, x.lines) })),
+  ].map((x) => ({ ...x, words: STARTER_KEYS[x.name] ? t(STARTER_KEYS[x.name]) : x.name, note: STARTER_KEYS[x.name] ? t(`${STARTER_KEYS[x.name]}.about`) : x.about }));
+  const [shown, setShown] = useState(0);
+  const hero = starters[shown];
   return (
-    <Sheet onClose={onClose} label={t("welcome.label")} className="welcome" width={980}>
-      <nav className="welcome-nav">
-        <div className="welcome-brand">
-          <Logo />
-          <span>SketchCraft</span>
-        </div>
-        <button className="welcome-tab on" aria-current="page">
-          {t("welcome.home")}
-        </button>
-        <button className="welcome-tab" onClick={onLearn}>
-          {t("welcome.learn")}
-        </button>
-      </nav>
-      <div className="welcome-main">
-        <div className="welcome-head">
-          <h2>{t("welcome.startNew")}</h2>
-          <button className="btn small ghost" onClick={onClose} aria-label={t("cut.close")} title={t("welcome.closeTip")}>
-            {t("cut.close")}
-          </button>
-        </div>
-        {copy && (
-          <div className="welcome-copy" role="group" aria-label={t("autosave.found")}>
-            <div>
-              <b>{t("autosave.found")}</b>
-              <span className="muted small">{t("autosave.foundNote").replace("{when}", () => new Date(copy.at).toLocaleString())}</span>
-            </div>
-            <button className="btn small primary" onClick={() => onCopy?.(copy)} data-testid="restore-copy">
-              {t("autosave.restore")}
-            </button>
-            <button className="btn small ghost" onClick={onForgetCopy}>
-              {t("autosave.forget")}
-            </button>
+    <Sheet
+      onClose={onClose}
+      label={t("welcome.label")}
+      className="welcome"
+      width={1080}
+      picture={
+        <>
+          <img key={hero.name} src={hero.picture} alt="" />
+          <div className="welcome-brand">
+            <Logo />
+            <span>SketchCraft</span>
           </div>
-        )}
+          <button className="welcome-hero" onClick={hero.open} data-testid="welcome-hero" data-starter={hero.name}>
+            <b>{hero.words}</b>
+            <span>{hero.note}</span>
+          </button>
+        </>
+      }
+    >
+      <div className="welcome-head">
+        <h2>{t("welcome.startNew")}</h2>
         <label className="welcome-units" title={t("welcome.unitsTip")}>
           <span className="muted small">{t("welcome.units")}</span>
           <select className="units-select" value={startUnits} onChange={(e) => pickUnits(e.target.value as Units | "")} data-testid="start-units">
@@ -208,66 +213,59 @@ export function Welcome({
             ))}
           </select>
         </label>
-        <div className="welcome-starts" role="list">
-          {/* with units picked, one card per look (the pairs only differed in units) */}
-          {STARTS.filter((s0, i) => !startUnits || STARTS.findIndex((o) => o.name === s0.name) === i).map((s0) => {
-            const s = inUnits(s0, startUnits);
-            return (
-              <button key={s.id} className="welcome-start" role="listitem" onClick={() => onStart(s)} title={t("welcome.startTip").replace("{name}", () => String(t(START_NAME[s.name] ?? s.name))).replace("{units}", () => String(unitsWords(s, t, 1))).replace("{about}", () => String(t(START_ABOUT[s.about] ?? s.about)))} data-testid={`start-${s.id}`}>
-                <StartArt look={s.look} />
-                <b>{t(START_NAME[s.name] ?? s.name)}</b>
-                <span className="muted small">{unitsWords(s, t, 0)}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="welcome-row">
-          <button className="btn" onClick={onOpen}>
-            <Icons.import /> {t("welcome.openFile")}
-          </button>
-          <span className="muted small">{t("welcome.formats")}</span>
-        </div>
-
-        <h3>{t("welcome.startersTitle")}</h3>
-        <div className="welcome-starters">
-          {TEMPLATES.map((tp) => (
-            <button key={tp.name} className="welcome-starter" onClick={() => onStarter(tp.lines)} title={STARTER_KEYS[tp.name] ? t(`${STARTER_KEYS[tp.name]}.about`) : tp.about}>
-              <span className="welcome-starter-art" style={{ background: tp.tint }}>
-                <Icons.cube />
-              </span>
-              <span>{STARTER_KEYS[tp.name] ? t(STARTER_KEYS[tp.name]) : tp.name}</span>
-            </button>
-          ))}
-          {EXAMPLES.map((x) => (
-            <button key={x.name} className="welcome-starter" onClick={() => onExample(x.name, x.data)} title={STARTER_KEYS[x.name] ? t(`${STARTER_KEYS[x.name]}.about`) : x.about}>
-              <span className="welcome-starter-art">
-                <img src={x.thumb} alt="" />
-              </span>
-              <span>{STARTER_KEYS[x.name] ? t(STARTER_KEYS[x.name]) : x.name}</span>
-            </button>
-          ))}
-        </div>
-
-        <h3>{t("welcome.recentTitle")}</h3>
-        {recent.length ? (
-          <ul className="welcome-recent">
-            {recent.map((r) => (
-              <li key={r.path}>
-                <button onClick={() => onRecent(r.path)} title={r.path}>
-                  <b>{r.path.split(/[\\/]/).pop()}</b>
-                  <span className="muted small">{r.path.replace(/[\\/][^\\/]*$/, "")}</span>
-                  <span className="muted small">{ago(t, r.at)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted small">{t("welcome.recentEmpty")}</p>
-        )}
       </div>
-      <div className="welcome-foot">
-        <label className="field">
+      {copy && (
+        <div className="welcome-copy" role="group" aria-label={t("autosave.found")}>
+          <div>
+            <b>{t("autosave.found")}</b>
+            <span className="muted small">{t("autosave.foundNote").replace("{when}", () => new Date(copy.at).toLocaleString())}</span>
+          </div>
+          <button className="btn small" onClick={() => onCopy?.(copy)} data-testid="restore-copy">
+            {t("autosave.restore")}
+          </button>
+          <button className="btn small ghost" onClick={onForgetCopy}>
+            {t("autosave.forget")}
+          </button>
+        </div>
+      )}
+      <div className="welcome-starts" role="list">
+        {startsFor(startUnits).map((s) => (
+          <button key={s.id} className="welcome-start" role="listitem" onClick={() => onStart(s)} title={t("welcome.startTip").replace("{name}", () => String(t(START_NAME[s.name] ?? s.name))).replace("{units}", () => String(unitsWords(s, t, 1))).replace("{about}", () => String(t(START_ABOUT[s.about] ?? s.about)))} data-testid={`start-${s.id}`}>
+            <StartArt look={s.look} />
+            <b>{t(START_NAME[s.name] ?? s.name)}</b>
+            <span className="muted small">{unitsWords(s, t, 0)}</span>
+          </button>
+        ))}
+      </div>
+
+      <h3>{t("welcome.startersTitle")}</h3>
+      <div className="welcome-starters">
+        {starters.map((x, i) => (
+          <button key={x.name} className={`welcome-starter${i === shown ? " on" : ""}`} onClick={x.open} onPointerEnter={() => setShown(i)} onFocus={() => setShown(i)} title={x.note}>
+            <img src={x.thumb} alt="" />
+            <span>{x.words}</span>
+          </button>
+        ))}
+      </div>
+
+      <h3>{t("welcome.recentTitle")}</h3>
+      {recent.length ? (
+        <ul className="welcome-recent">
+          {recent.map((r) => (
+            <li key={r.path}>
+              <button onClick={() => onRecent(r.path)} title={r.path}>
+                <b>{r.path.split(/[\\/]/).pop()}</b>
+                <span className="muted small">{r.path.replace(/[\\/][^\\/]*$/, "")}</span>
+                <span className="muted small">{ago(t, r.at)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">{t("welcome.recentEmpty")}</p>
+      )}
+      <SheetFoot>
+        <label className="welcome-again" title={t("welcome.free")}>
           <input
             type="checkbox"
             checked={atStart}
@@ -278,8 +276,13 @@ export function Welcome({
           />
           <span>{t("welcome.showAtStart")}</span>
         </label>
-        <p className="muted small">{t("welcome.free")}</p>
-      </div>
+        <button className="btn ghost" onClick={onLearn}>
+          {t("welcome.learn")}
+        </button>
+        <button className="btn primary" onClick={onOpen} title={t("welcome.formats")}>
+          <Icons.import /> {t("welcome.openFile")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

@@ -13,7 +13,13 @@ Checked items are in `main`.
 - [x] Move / rotate / scale, copies and arrays (`x5`), Flip Along, typed exact values in any units
 - [x] Inference: endpoints, midpoints, on edge/face, axes, From Point; arrow-key and Shift locks
 - [x] Lines closing a loop on a face cut a new face (windows on walls)
-- [x] Groups, nested components, tags, hide/unhide, soften, outliner, entity info
+- [x] Groups, nested components (opened and edited at any depth), tags, hide/unhide, soften, outliner, entity info
+- [x] **Replace Selected** from the Library, and **Make Unique** on several components at once. Unlike SketchUp,
+  which puts the new part's origin on the old one's, Replace lines the parts up by shape: doors and windows keep their
+  place on the wall and their head height (never reaching below the wall's foot), parts inside a component keep their top centre, and parts on their
+  own in the model or in a group keep their bottom centre. The `replace_component` commands take `align: "top"` or `"bottom"` to
+  force one (the part's own top or bottom, which on a part lying on its side is not its highest or lowest point), or
+  `"origin"` for SketchUp's behaviour
 - [x] **Solid Tools**: outer shell, union, intersect, subtract, trim, split; solid check and volume
 - [x] **Intersect Faces** (with model / with selection)
 - [x] **Sandbox**: from contours, from scratch, smoove, stamp, drape, flip edge

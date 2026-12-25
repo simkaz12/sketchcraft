@@ -2,11 +2,11 @@
 // height; the dialog knows which look it's in (and none once something is moved); and a Blender render is sent the
 // dialog's sun and sky, scaled so the defaults are Blender's defaults, with the warmth and haze.
 import { expect, it } from "vitest";
-import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS } from "../src/renderlooks";
+import { farCamera, renderClock, readSceneRender, blenderLook, lookOf, LOOKS, RENDER_DEFAULTS } from "../src/renderlooks";
 import en from "../src/locale-en";
 
-it("has five looks, each a label and every setting in range", () => {
-  expect(LOOKS.map((l) => l.id)).toEqual(["clear", "golden", "overcast", "hazy", "blue"]);
+it("has day and night looks, each a label and every setting in range", () => {
+  expect(LOOKS.map((l) => l.id)).toEqual(["clear", "golden", "overcast", "hazy", "blue", "night", "moon", "lamps"]);
   for (const { label, set } of LOOKS) {
     expect((en as Record<string, string>)[label]).toBeTruthy();
     expect(set.ev).toBeGreaterThanOrEqual(-3);
@@ -46,4 +46,36 @@ it("sends Blender the dialog's sun and sky, its defaults at the dialog's, with t
   expect(doubled.sun_strength).toBeCloseTo(4, 9);
   expect(doubled.sky_strength).toBeCloseTo(0.3, 9);
   expect(doubled).toMatchObject({ warmth: 0.5, haze: 0.3 });
+});
+
+it("offers darkness, directional moonlight and lamps alone", () => {
+  const look = (id: string) => LOOKS.find((item) => item.id === id)!.set;
+  expect(look("night").sun).toBe(0);
+  expect(look("night").sky).toBeLessThan(0.1);
+  expect(look("moon").sun).toBeGreaterThan(0);
+  expect(look("moon").warmth).toBeLessThan(0);
+  expect(look("lamps")).toMatchObject({ sun: 0, sky: 0 });
+});
+
+it("round trips a scene's portable render settings, including midnight", () => {
+  const saved = { previewLong: 512, quality: "good", sunMode: "real", az: 175, alt: 17, date: "2026-12-19", minutes: 0, utcOffset: -3,
+    settings: { ...RENDER_DEFAULTS, size: "custom", width: 1600, height: 1000, sky: 1.09, sun: 0, ev: 1.8, bounces: 5 } };
+  expect(readSceneRender(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  expect(renderClock(saved.minutes)).toBe("00:00");
+  expect(renderClock(1425)).toBe("23:45");
+  expect(readSceneRender(undefined)).toBeUndefined();
+  expect(readSceneRender({ settings: null })).toBeUndefined();
+  const bad = readSceneRender({ quality: "huge", sunMode: "bad", settings: { ev: 20, size: [], width: 1e20, out: "file", groundColor: "red", ground: 9 } });
+  expect(bad?.settings).toEqual(RENDER_DEFAULTS);
+  expect(bad?.quality).toBe("preview");
+  expect(bad?.previewLong).toBe(960);
+});
+
+it("renders a parallel view from far off through a narrow lens, showing as much at the target", () => {
+  const c = { eye: [0, -10, 1] as [number, number, number], target: [0, 0, 1] as [number, number, number], fov: 40 };
+  const f = farCamera(c);
+  const tall = (x: typeof c) => 2 * Math.hypot(...x.eye.map((e, i) => e - x.target[i])) * Math.tan((x.fov * Math.PI) / 360);
+  expect(f.fov).toBe(1);
+  expect(tall(f)).toBeCloseTo(tall(c), 9);
+  expect([f.eye[0], f.eye[2], f.target]).toEqual([0, 1, c.target]);
 });

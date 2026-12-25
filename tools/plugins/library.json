@@ -1,8 +1,11 @@
 {
   "about": "What the plugin library (trysketchcraft.com/plugins/index.json) says about our plugins beyond their plugin.json: a one-line summary for the cards, tags, pictures (in tools/plugins/pictures, named <id>-<n>.jpg), and which one is featured. build-library.mjs reads it. Folders not listed here (cutlist, mapregion: built in) are left out.",
-  "tags": ["Architecture", "Woodworking", "Game dev", "Concept art", "Terrain", "Drawings", "Utilities"],
+  "tags": ["Architecture", "Woodworking", "Game dev", "Concept art", "Terrain", "Drawings", "Utilities", "Mechanical"],
   "plugins": {
     "terrain-builder": { "featured": true, "tags": ["Terrain", "Game dev", "Concept art"], "summary": "Hills, mountains, a canyon or an island, smooth or in blocks, painted by height, with water." },
+    "plants": { "tags": ["Terrain", "Architecture", "Concept art"], "summary": "Grow trees, palms, shrubs, hedges, grasses and potted plants from a seed, low poly to detailed." },
+    "tile-patterns": { "tags": ["Architecture", "Woodworking"], "summary": "Tile a face with grid, brick, herringbone, hexagon, planks and more, cut to the edges, with tile counts and waste." },
+    "panels-lattices": { "tags": ["Architecture", "Woodworking"], "summary": "Fill a face with a cut-through panel: honeycomb, Voronoi, louvres, slats, holes, diamonds or a Moorish star." },
     "scatter": { "tags": ["Terrain", "Concept art"], "summary": "Sprinkle trees, rocks or grass over faces or terrain, by count or density." },
     "pathcopy": { "tags": ["Utilities"], "summary": "Copies of a component along a line, arc or curve, by spacing or count." },
     "cabinets": { "tags": ["Woodworking", "Architecture"], "summary": "Kitchen and casework runs from a few numbers: doors, drawers, worktops." },
@@ -28,6 +31,12 @@
     "cloth-drape": { "tags": ["Concept art", "Architecture"], "summary": "Cloth draped over a model: tablecloths, sheets, curtains gathered into folds." },
     "turntable": { "tags": ["Utilities", "Concept art"], "summary": "Spin the model on a loop, ready for Render video." },
     "flythrough": { "tags": ["Architecture", "Utilities"], "summary": "The camera glides through your saved views, or along a path you drew." },
+    "fasteners": { "tags": ["Mechanical", "Woodworking"], "summary": "Metric and inch bolts, screws, nuts and washers with real threads, a bolt set, and hole sizes." },
+    "fingerbox": { "tags": ["Woodworking", "Mechanical"], "summary": "Laser and CNC boxes with exact finger joints, lids and dividers, put together or laid flat." },
+    "gears": { "tags": ["Mechanical"], "summary": "True involute spur, helical, ring, rack and bevel gears, and pairs that mesh." },
+    "decks": { "tags": ["Architecture", "Woodworking"], "summary": "A deck from a size or a face: boards, joists, beam, posts, stairs and a railing, every part named for Cut list." },
+    "fences": { "tags": ["Architecture", "Woodworking"], "summary": "Picket, privacy, slat, post and rail, iron or mesh fences along a path, with gates, following sloping ground." },
+    "furniture": { "tags": ["Woodworking"], "summary": "Tables, desks, benches, beds and chairs in Shaker, mid-century or modern styles, with soft edges, drawers and wood grain." },
     "walkers": { "tags": ["Architecture", "Game dev"], "summary": "People, or anything, walking a path, easing round corners, for animations." }
   }
 }

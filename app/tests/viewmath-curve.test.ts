@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SPLINE_SEGMENTS, MAX_SPAN_SEGMENTS, segmentCount, splinePoints, type P3 } from "../src/viewmath";
+import { corneredPoints, DEFAULT_SPLINE_SEGMENTS, MAX_SPAN_SEGMENTS, segmentCount, splinePoints, type P3 } from "../src/viewmath";
 
 const close = (a: P3, b: P3, tol = 1e-9) => a.every((v, i) => Math.abs(v - b[i]) < tol);
 
@@ -54,5 +54,22 @@ describe("the Curve tool's preview", () => {
     expect(segmentCount(100000)).toBe(MAX_SPAN_SEGMENTS);
     expect(segmentCount(NaN)).toBeNull();
     expect(splinePoints(pts, false, 100000)).toHaveLength(2 * MAX_SPAN_SEGMENTS + 1);
+  });
+});
+
+describe("a curve with sharp corners (#939)", () => {
+  const pts: P3[] = [[0, 0, 0], [0, 1, 0], [2, 1, 0], [2, 0, 0], [1.4, 0.1, 0], [0.7, 0.4, 0]];
+  it("is one straight edge between two corners, and curved elsewhere", () => {
+    const { line, spans } = corneredPoints(pts, [true, true, true, true, false, false], true, 12);
+    expect(line).toHaveLength(3 + 36 + 1);
+    expect(line.slice(0, 4)).toEqual(pts.slice(0, 4));
+    expect(line.at(-1)).toEqual(pts[0]);
+    expect(spans).toHaveLength(line.length - 1);
+    expect([spans[0], spans[2], spans[3], spans[14], spans[15], spans.at(-1)]).toEqual([0, 2, 3, 3, 4, 5]);
+  });
+  it("counts from the first point even when that is not a corner, and ignores a corner at an open end", () => {
+    const { line, spans } = corneredPoints(pts, [false, true, false, true, false, false], true, 4);
+    expect([line[0], line.at(-1), spans[0], spans.at(-1)]).toEqual([pts[0], pts[0], 0, 5]);
+    expect(corneredPoints(pts, [true, false, false, false, false, true], false, 4).line).toEqual(splinePoints(pts, false, 4));
   });
 });

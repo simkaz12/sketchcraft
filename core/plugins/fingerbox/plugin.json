@@ -1,0 +1,10 @@
+{
+  "name": "Finger-joint boxes",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "Boxes of flat sheet for a laser cutter or a CNC router, joined by fingers that fit exactly. Give the inside or outside size, the sheet thickness, the finger width and the kerf; choose a closed, open or sliding lid and add dividers. Makes the box put together (one group per part), the parts laid flat for cutting, or both. The flat parts are plain solids, so the Cut plan and the DXF exports can use them.",
+  "commands": [
+    { "id": "box", "label": "Finger-joint box…", "hint": "Make a laser or CNC box with finger joints, a lid and dividers, put together or laid flat" }
+  ]
+}

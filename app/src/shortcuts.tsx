@@ -1,5 +1,5 @@
 // The keyboard shortcuts sheet (?): your own keys, laid out by kind, and a way into the editor.
-import { Sheet } from "./sheet";
+import { Sheet, SheetFoot } from "./sheet";
 import { COMMANDS, PRESETS, formatCombo, type CommandDef, type CommandGroup } from "./keymap";
 import { commandLabel } from "./keylabels";
 import { keymap, useKeymap } from "./keymapstore";
@@ -32,12 +32,6 @@ export function ShortcutSheet({ onClose, onCustomize }: { onClose: () => void; o
         <span className="muted">
           {t("keys.presetKeys").replace("{name}", () => String(preset.name))}{changed ? t("keys.changedBy").replace("{n}", () => String(String(changed))) : ""}.
         </span>
-        <button className="btn small primary" onClick={onCustomize}>
-          {t("keys.customize")}
-        </button>
-        <button className="btn small ghost" onClick={onClose}>
-          {t("cut.close")}
-        </button>
       </div>
       <div className="sheet-cols">
         {SECTIONS.map(([title, groups]) => {
@@ -67,6 +61,11 @@ export function ShortcutSheet({ onClose, onCustomize }: { onClose: () => void; o
           </div>
         ))}
       </div>
+      <SheetFoot>
+        <button className="btn primary" onClick={onCustomize}>
+          {t("keys.customize")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

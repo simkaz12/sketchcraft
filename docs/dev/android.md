@@ -1,9 +1,9 @@
-# Android (tablets, for now)
+# Android (phones and tablets)
 
 SketchCraft builds for Android with Tauri 2: the same engine, running inside the app as on a computer, and the
-same web interface in Android's WebView. **Tablets come first**: the interface is the desktop one, which fits a
-10–13" tablet (about 1280×800 and up). A phone needs its own touch-first interface; that is a separate project
-(ROADMAP.md, "Phone and tablet"). Builds are a debug APK for now, shared on GitHub; a store listing comes later.
+same web interface in Android's WebView. A tablet on its side has the computer's layout with 44 px buttons. **A phone, and a
+tablet held upright, have a screen of their own** (`app/src/phoneui.tsx`, `styles/_phone-ui.scss`): one bar, the tools by the
+thumb, and the panels in one drawer. `tools/ui-tests/phone-screen.mjs` is its story; it runs in a browser, no device needed.
 
 ## What is different on Android
 
@@ -24,8 +24,7 @@ same web interface in Android's WebView. **Tablets come first**: the interface i
   started, but not an operation that was already under way.
 - **Screen edges**: `MainActivity.kt` pads the app by the status bar, navigation bar and camera cutout in every
   orientation (the WebView alone reports only the cutout).
-- **Large screens only** in the manifest (`<supports-screens>`): stores hide the app from phones; an APK installed
-  by hand still runs anywhere.
+- **Screens** in the manifest (`<supports-screens>`): phones and tablets; stores hide the app from anything smaller.
 - **Icon**: the beaver on the brand violet, from `brand/android-icon-1024.png`
   (`npx tauri icon ../brand/android-icon-1024.png -o <tmp>`, then copy only `android/*` into
   `app/src-tauri/gen/android/app/src/main/res/`, so the desktop icons stay as they are).

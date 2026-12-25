@@ -1,104 +1,100 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-/* The welcome screen (welcome.tsx): a rail on the left, what to start from on the right. */
-.sheet.welcome {
-  display: grid;
-  grid-template-columns: 200px 1fr;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 0;
-  padding: 0;
-  min-height: min(620px, calc(100vh - 64px));
-  overflow: hidden;
-}
-
-.welcome-nav {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 20px 14px;
-  border-right: 1px solid var(--line);
-  background: var(--bg);
-}
-
-.welcome-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 6px 22px;
-  font-size: 18px;
-  font-weight: 700;
-
-  svg {
-    width: 28px;
-    height: 28px;
-    flex-shrink: 0;
-  }
-}
-
-.welcome-tab {
-  text-align: left;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-
-  &:hover {
-    background: var(--line);
-  }
-
-  &.on {
-    background: var(--accent);
-    color: $white;
-  }
-}
-
-.welcome-foot {
-  grid-area: 2 / 1;
-  display: grid;
-  gap: 6px;
-  padding: 0 14px 20px;
-  border-right: 1px solid var(--line);
-  background: var(--bg);
-}
-
-.welcome-main {
-  grid-area: 1 / 2 / 3;
-  padding: 20px 24px 24px;
-  overflow: auto;
-  max-height: calc(100vh - 64px);
+/* The welcome screen (welcome.tsx): a finished model on the left, what to start from on the right. */
+.sheet.staged.welcome {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 580px);
+  height: min(680px, calc(100vh - 48px));
 
   h2 {
     margin: 0;
-    font-size: 20px;
+    font-size: 24px;
+    letter-spacing: -0.01em;
   }
 
   h3 {
     margin: 22px 0 10px;
+    font-size: 14px;
+  }
+
+  .sheet-foot {
+    margin-top: auto;
+  }
+}
+
+.welcome-brand {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 10px;
+  background: var(--panel, $white);
+  box-shadow: 0 2px 8px rgba(16, 15, 26, 0.2);
+  font-size: 16px;
+  font-weight: 700;
+
+  svg {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+}
+
+/* the model in the picture: its name and what it is; a click opens it */
+.welcome-hero {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 80px 20px 20px;
+  border: 0;
+  background: linear-gradient(to top, rgba(16, 15, 26, 0.78), rgba(16, 15, 26, 0) 45%);
+  color: $white;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  b {
+    font-size: 20px;
+  }
+
+  span {
     font-size: 13px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted, #6b7080);
+    line-height: 1.45;
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: -3px;
   }
 }
 
 .welcome-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 14px;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+  padding-right: 44px;
+}
+
+.welcome-units {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .welcome-copy {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 12px;
+  margin: 0 0 14px;
   padding: 10px 12px;
   border: 1px solid var(--accent);
   border-radius: 10px;
@@ -112,40 +108,39 @@
   }
 }
 
-.welcome-units {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: -4px 0 10px;
-}
-
-.welcome-starts {
+.welcome-starts,
+.welcome-starters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
-.welcome-start {
-  display: grid;
-  gap: 2px;
-  padding: 0 0 10px;
+.welcome-start,
+.welcome-starter {
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
   background: var(--panel, $white);
   color: var(--text);
   font: inherit;
-  text-align: center;
   cursor: pointer;
-
-  b {
-    margin-top: 8px;
-  }
 
   &:hover,
   &:focus-visible {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-soft);
+    outline: 0;
+  }
+}
+
+.welcome-start {
+  display: grid;
+  gap: 2px;
+  padding: 0 0 10px;
+  text-align: center;
+
+  b {
+    margin-top: 8px;
   }
 }
 
@@ -156,52 +151,33 @@
   aspect-ratio: 16 / 10;
 }
 
-.welcome-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 18px;
-}
-
-.welcome-starters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .welcome-starter {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  width: 104px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel, $white);
-  color: var(--text);
-  font: inherit;
-  font-size: $font-s;
-  cursor: pointer;
+  padding: 0;
+  font-size: $font-m;
+  font-weight: 600;
 
-  &:hover {
+  img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+  }
+
+  span {
+    display: block;
+    padding: 7px 8px 8px;
+  }
+
+  &.on {
     border-color: var(--accent);
   }
 }
 
-.welcome-starter-art {
-  display: grid;
-  place-items: center;
-  width: 84px;
-  height: 56px;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--bg);
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
+.welcome-again {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  font-size: $font-m;
 }
 
 .welcome-recent {
@@ -238,93 +214,51 @@
   }
 }
 
-/* A phone: one column. The brand and the two tabs are a bar along the top, the choices scroll under it, and the
-   "show at start" line ends the page rather than sitting in a rail. */
+/* the actions keep their own width, so the "show at start" line has the room */
+.sheet.staged.welcome .sheet-foot {
+  .btn {
+    flex: 0 0 auto;
+  }
+
+  .btn.primary {
+    min-width: 180px;
+  }
+}
+
 @include phone {
-  .sheet.welcome {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding: 0;
-  }
+  .sheet.staged.welcome {
+    height: auto;
 
-  .welcome-nav {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    flex: none;
-    flex-direction: row;
-    align-items: center;
-    padding: 6px 10px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .welcome-brand {
-    margin: 0 auto 0 4px;
-    font-size: 16px;
-  }
-
-  .welcome-tab {
-    min-height: $tap - 6px;
-    padding: 0 14px;
-  }
-
-  .welcome-main {
-    max-height: none;
-    overflow: visible;
-    padding: 14px;
-
-    h2 {
-      font-size: 18px;
+    .sheet-foot .btn.primary {
+      flex: 99 1 55%;
     }
   }
 
-  .welcome-head .btn {
-    flex: none;
-    min-height: $tap - 6px;
+  .welcome-units select {
+    min-width: 0;
+    height: $tap - 6px;
   }
 
-  .welcome-units {
-    display: flex;
-    margin: 0 0 12px;
-
-    select {
-      flex: 1;
-      min-width: 0;
-      height: $tap - 6px;
-    }
+  .welcome-head {
+    padding-right: 0;
   }
 
   .welcome-copy {
     flex-wrap: wrap;
   }
 
-  .welcome-starts,
+  .welcome-starts {
+    gap: 8px;
+  }
+
   .welcome-starters {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 
-  .welcome-starter {
-    width: auto;
-    min-height: $tap;
-  }
-
-  .welcome-starter-art {
-    width: 100%;
-  }
-
-  .welcome-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-
-    .btn {
-      justify-content: center;
-      min-height: $tap;
-    }
+  .welcome-again {
+    flex: 1 0 100%;
+    min-height: $tap - 6px;
   }
 
   .welcome-recent button {
@@ -335,29 +269,11 @@
       display: none;
     }
   }
-
-  .welcome-row .muted {
-    text-align: center;
-  }
-
-  .welcome-foot {
-    flex: none;
-    padding: 4px 14px 18px;
-
-    .field {
-      justify-content: flex-start;
-      gap: 10px;
-    }
-
-    border-right: 0;
-    background: none;
-  }
 }
 
-/* sideways: the short screen has room across, so the cards sit six across and the page scrolls less */
+/* sideways: the short screen has room across */
 @include phone-landscape {
-  .welcome-starts,
   .welcome-starters {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

@@ -1,0 +1,20 @@
+{
+  "name": "Panels and lattices",
+  "version": "1.0.0",
+  "requires": "0.3.25",
+  "author": "SketchCraft",
+  "description": "Fill a selected flat face with a real cut-through panel: honeycomb, Voronoi, louvres, slats, round or slot holes, diamond lattice or a Moorish-style star pattern. Choose the border width, bar thickness and depth. The panel is one closed solid, ready to 3D print, or use the face for laser cutting or a CNC. Louvres are a frame with real tilted slats. Grouped, one Undo.",
+  "commands": [
+    {
+      "id": "panel-lattice",
+      "label": "Panels and lattices…",
+      "hint": "Select a flat face, then fill it with a cut-through panel pattern",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"1\"/><path d=\"M12 6l3 1.7v3.4L12 12.8 9 11.1V7.7zM12 12.8l3 1.7v3.4L12 19.600 9 17.900v-3.400z\"/></svg>"
+    },
+    {
+      "id": "panel-sample",
+      "label": "Panels and lattices: sample screens",
+      "hint": "Draw four sample screens: honeycomb, Voronoi, Moorish star and louvres"
+    }
+  ]
+}

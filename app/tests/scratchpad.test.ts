@@ -392,6 +392,35 @@ describe("drawing on the pad", () => {
     for (const v of pieces) guest.pad.receivePad(parsePadChunk(v)! as never);
     expect(guest.pad.store.strokes().map(strokeKey).sort()).toEqual([`${ANA}:aaaaaa`, `${ANA}:zzzzzz`].sort());
   });
+  it("keeps what a joiner drew before the host's pad arrived, whole, and lets them finish the stroke they are on", () => {
+    const host = linked(ME, true, COLORS);
+    host.pad.receive(ANA, { kind: "stroke", id: "aaaaaa", i: 0, w: 4, pts: [9, 9, 30, 30], end: true }, 0);
+    const guest = linked(BEN, false, COLORS);
+    guest.pad.begin(100, 100);
+    guest.pad.move(200, 200);
+    guest.pad.end();
+    // the host has only the start of it when it packs the pad
+    const drawn = guest.pad.store.strokes()[0];
+    host.pad.receive(BEN, { kind: "stroke", id: drawn.id, i: 0, w: drawn.width, pts: drawn.pts.slice(0, 2), end: false }, 0);
+    guest.pad.begin(300, 300);
+    for (const v of host.pad.snapshotFor(BEN)) guest.pad.receivePad(parsePadChunk(v)! as never);
+    guest.pad.move(400, 400);
+    guest.pad.end();
+    const mine = guest.pad.store.strokes().filter((x) => x.owner === BEN);
+    expect(guest.pad.store.strokes()).toHaveLength(3);
+    expect(mine[0].pts).toEqual(drawn.pts);
+    expect(mine[1].pts).toHaveLength(4);
+    expect(guest.pad.store.isDrawing(BEN)).toBe(false);
+  });
+  it("takes a later pad from the host as it is: a stroke the host took out does not come back", () => {
+    const host = linked(ME, true, COLORS);
+    const guest = linked(BEN, false, COLORS);
+    for (const v of host.pad.snapshotFor(BEN)) guest.pad.receivePad(parsePadChunk(v)! as never);
+    guest.pad.begin(100, 100);
+    guest.pad.end();
+    for (const v of host.pad.snapshotFor(BEN)) guest.pad.receivePad(parsePadChunk(v)! as never);
+    expect(guest.pad.store.strokes()).toEqual([]);
+  });
   it("starts the room with the host's own sketches, which become the host's strokes", () => {
     const pad = new Scratchpad();
     pad.begin(5, 5);

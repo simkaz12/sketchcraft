@@ -25,8 +25,8 @@ fn running() -> std::sync::MutexGuard<'static, Vec<u32>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Kill a helper and everything it started.
-fn kill_tree(pid: u32) {
+/// Kill a program and everything it started. On Unix it must lead a process group of its own (`process_group(0)`).
+pub fn kill_tree(pid: u32) {
     #[cfg(unix)]
     {
         // the helper leads its own process group (see `run`): one signal reaches all of it
@@ -34,7 +34,9 @@ fn kill_tree(pid: u32) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console flashes up
+        let _ = Command::new("taskkill").creation_flags(0x0800_0000).args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 }
 

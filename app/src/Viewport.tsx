@@ -2146,10 +2146,10 @@ export default function Viewport(props: Props) {
    *  the snap was a point of the tracing on it), else the ground. */
   const drawNormal = (sn: Snap) => (sn.face ? V(sn.face.normal) : sn.normal.clone());
 
-  function pick(e: { clientX: number; clientY: number }): Pick | null {
+  function pick(e: { clientX: number; clientY: number }, whole = false): Pick | null {
     const T = t.current!;
     if (!T.pickMesh || !live.current.scene) return null;
-    const s = sceneNow();
+    const s = whole ? live.current.scene : sceneNow();
     const rc = new THREE.Raycaster();
     rc.ray.copy(ray(e));
     const mat = T.pickMesh.material as THREE.Material;
@@ -2157,7 +2157,7 @@ export default function Viewport(props: Props) {
     mat.side = THREE.DoubleSide;
     const figs = (T.figures ?? []).map((f) => f.mesh);
     const around = [T.pickMesh, ...(T.inst?.pick ?? []), ...figs];
-    let hits = rc.intersectObjects(s.editing == null ? around : T.editMesh ? [T.editMesh] : [], false);
+    let hits = rc.intersectObjects(whole || s.editing == null ? around : T.editMesh ? [T.editMesh] : [], false);
     mat.side = side;
     // ignore what the section plane cut away
     if (st.current.sections.length) hits = hits.filter((h) => st.current.sections.every((p) => p.distanceToPoint(h.point) >= -1e-4));
@@ -3263,7 +3263,7 @@ export default function Viewport(props: Props) {
   }
 
   function pickedPoint(at: { clientX: number; clientY: number }): Vec3 {
-    const hit = live.current.scene ? pickPoint(at)?.point : null;
+    const hit = live.current.scene ? pick(at, true)?.point : null;
     return arr(hit ?? t.current!.controls.target);
   }
 

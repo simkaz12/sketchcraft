@@ -51,7 +51,7 @@ jobs:
           path: app/dist
       - name: Skip the frontend build hook
         shell: bash
-        run: echo '{"build":{"beforeBuildCommand":""}}' > "$RUNNER_TEMP/tauri-test.json"
+        run: echo '{"build":{"beforeBuildCommand":""},"plugins":{"updater":{"endpoints":[]}}}' > "$RUNNER_TEMP/tauri-test.json"
       - name: Build
         working-directory: app
         run: npx --no-install tauri build --no-bundle --config "${{ runner.temp }}/tauri-test.json" -- --locked
